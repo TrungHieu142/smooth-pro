@@ -20,9 +20,19 @@ $log = Join-Path $out 'cap-nhat.log'
 $data = Join-Path $env:LOCALAPPDATA 'Smooth Pro'
 $app = Join-Path $env:LOCALAPPDATA 'Programs\Smooth Pro\smooth.exe'
 New-Item -Type Directory -Force $out | Out-Null
-[IO.File]::WriteAllText($log, "Update to $Version, $(Get-Date -Format s)`r`n")
+# Git tidies up in the background after a merge, which would outlive the step and keep its files in use.
+$env:GIT_CONFIG_COUNT = '2'
+$env:GIT_CONFIG_KEY_0 = 'gc.auto'; $env:GIT_CONFIG_VALUE_0 = '0'
+$env:GIT_CONFIG_KEY_1 = 'maintenance.auto'; $env:GIT_CONFIG_VALUE_1 = 'false'
+if (Test-Path $log) { Move-Item $log "$log.truoc" -Force -ErrorAction SilentlyContinue }
 
-function Note([string]$text) { [IO.File]::AppendAllText($log, "$text`r`n") }
+# Something started by git may still hold the file.
+function Note([string]$text) {
+    $file = New-Object IO.FileStream $log, 'Append', 'Write', 'ReadWrite'
+    $bytes = [Text.Encoding]::UTF8.GetBytes("$text`r`n")
+    try { $file.Write($bytes, 0, $bytes.Length) } finally { $file.Dispose() }
+}
+Note "Update to $Version, $(Get-Date -Format s)"
 function Say([string]$line) { Note "== $line"; [Console]::Out.WriteLine($line); [Console]::Out.Flush() }
 # Through cmd, because Windows PowerShell takes what a program writes to stderr for an error.
 function Run([string]$command) { Note "> $command"; cmd /d /c "$command >> `"$log`" 2>&1"; $LASTEXITCODE -eq 0 }
