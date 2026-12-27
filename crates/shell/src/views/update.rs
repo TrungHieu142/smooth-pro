@@ -88,7 +88,7 @@ pub fn draw(ui: &mut Ui) {
         }
     }
     let part = match u.stage {
-        Stage::Fetching(v) => Some((v, tr("Fetching the new version"))),
+        Stage::Fetching(v) => Some((v, crate::update::at_work())),
         Stage::Ready => Some((1.0, tr("Starting it"))),
         _ => None,
     };

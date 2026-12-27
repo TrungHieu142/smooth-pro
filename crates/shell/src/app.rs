@@ -1214,6 +1214,7 @@ impl App {
                 self.limits();
             }
             Msg::Release(a) => self.newest(a),
+            Msg::Origin(r) => self.origin(r),
             Msg::Fetched(v) => {
                 if st.update.busy() {
                     st.update.stage = Stage::Fetching(v);
@@ -2308,14 +2309,16 @@ impl App {
                 self.st.timer = Some(Timer { total: t.total, ends: Instant::now() + left, paused: t.paused.then_some(left), focus: t.focus });
             }
         }
-        if cfg!(feature = "msi") {
+        if !crate::update::possible() {
             return;
         }
         let was = self.memory.clone();
         let own = Version::own();
         let news = self.memory.begin(own);
         if self.memory != was {
-            crate::install::refresh();
+            if !cfg!(feature = "msi") {
+                crate::install::refresh();
+            }
             let _ = store::save(&crate::update::memory_file(), &self.memory);
         }
         // Whoever has just updated may ask at once what is new. Otherwise there is no hurry, and maybe no network yet.
@@ -2338,7 +2341,7 @@ impl App {
         }
     }
     pub fn look_for_update(&mut self) {
-        if !cfg!(feature = "msi") && !self.st.update.busy() {
+        if crate::update::possible() && !self.st.update.busy() {
             self.st.update.stage = Stage::Looking;
             self.dirty |= topic::UPDATE;
             crate::update::look(&self.link);
@@ -2371,6 +2374,20 @@ impl App {
                 return;
             }
             self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
+        }
+    }
+    /// Smooth itself has a new version. That is only told, once: its changes do not fit in here by themselves.
+    fn origin(&mut self, r: smooth_core::release::Release) {
+        let (v, page) = (r.version, r.page.clone());
+        self.st.update.origin = Some(r);
+        self.dirty |= topic::UPDATE;
+        if self.quiet() || self.game || self.st.toast.is_some() || !self.memory.tell_origin(v) {
+            return;
+        }
+        let _ = store::save(&crate::update::memory_file(), &self.memory);
+        self.say_update(&tr("Original Smooth {} is out").replace("{}", &v.to_string()), tr("Click to see what is new"));
+        if let Some(t) = &mut self.st.toast {
+            t.to = To::Page(page);
         }
     }
     /// A timer goes on in the next copy.

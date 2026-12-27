@@ -474,7 +474,7 @@ impl App {
             }
             Act::LookForUpdate => self.look_for_update(),
             Act::Update => {
-                if cfg!(feature = "msi") {
+                if !crate::update::possible() {
                     return;
                 }
                 if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {

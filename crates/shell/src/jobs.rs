@@ -56,6 +56,8 @@ pub enum Msg {
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
+    /// The newest version of what this program is made from.
+    Origin(smooth_core::release::Release),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
     /// It is in place, or what went wrong.

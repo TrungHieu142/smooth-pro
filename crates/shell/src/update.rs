@@ -4,7 +4,7 @@
 use crate::jobs::{Link, Msg};
 use crate::{guard, win};
 use smooth_core::i18n::tr;
-use smooth_core::release::{self, Memory, Release, LARGEST, REPO};
+use smooth_core::release::{self, Memory, Release, Step, LARGEST, ORIGIN, REPO};
 use smooth_core::store;
 use smooth_platform::util::{sha256, thread};
 use smooth_platform::web;
@@ -12,7 +12,26 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS};
+use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS};
+
+/// The folder a personal build was made in; `build-msi.ps1` says so. An update is merged and built there
+/// (`cap-nhat.ps1`), because the published program would not have the changes.
+const SOURCE: Option<&str> = option_env!("SMOOTH_SOURCE");
+pub fn from_source() -> bool {
+    SOURCE.is_some()
+}
+/// Windows Installer replaces the published package, not the program itself.
+pub fn possible() -> bool {
+    from_source() || !cfg!(feature = "msi")
+}
+/// What is going on while an update is on its way.
+pub fn at_work() -> &'static str {
+    if from_source() {
+        tr("Merging and building, this takes a few minutes")
+    } else {
+        tr("Fetching the new version")
+    }
+}
 
 /// What came of looking for a new version.
 pub enum Answer {
@@ -59,9 +78,14 @@ pub fn look(link: &Link) {
             r => r.map(Some),
         };
         link.send(Msg::Release(match text {
-            Ok(t) => t.and_then(|t| release::read(&t)).map_or(Answer::Nothing, Answer::Newest),
+            Ok(t) => t.and_then(|t| if from_source() { release::news(&t, REPO) } else { release::read(&t) }).map_or(Answer::Nothing, Answer::Newest),
             Err(_) => Answer::Silence,
         }));
+        if from_source() {
+            if let Some(r) = web::get(&format!("https://api.github.com/repos/{ORIGIN}/releases/latest")).ok().and_then(|t| release::news(&t, ORIGIN)) {
+                link.send(Msg::Origin(r));
+            }
+        }
     });
 }
 
@@ -69,9 +93,33 @@ pub fn look(link: &Link) {
 pub fn fetch(link: &Link, r: Release, trial: bool) {
     let link = link.clone();
     thread("update", move || {
-        let done = bytes(&link, &r).and_then(|b| replace(&exe(), &b, &r, trial));
+        let done = match SOURCE {
+            Some(folder) => rebuild(&link, Path::new(folder), &r, trial),
+            None => bytes(&link, &r).and_then(|b| replace(&exe(), &b, &r, trial)),
+        };
         link.send(Msg::Updated(done));
     });
+}
+/// The script goes on alone when only installing is left, and starts the new program.
+fn rebuild(link: &Link, folder: &Path, r: &Release, trial: bool) -> Result<(), String> {
+    let script = folder.join("cap-nhat.ps1");
+    if trial || !script.is_file() {
+        return Err(tr("The source folder of this build is missing: {}").replace("{}", &folder.to_string_lossy()));
+    }
+    let shell = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    let mut c = Command::new(shell);
+    c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(script).args(["-Version", &r.version.to_string()]);
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0 | BELOW_NORMAL_PRIORITY_CLASS.0);
+    let mut p = c.spawn().map_err(|e| e.to_string())?;
+    let lines = p.stdout.take().map(|o| std::io::BufRead::lines(std::io::BufReader::new(o)));
+    for step in lines.into_iter().flatten().map_while(Result::ok).filter_map(|l| Step::read(&l)) {
+        match step {
+            Step::Part(v) => link.send(Msg::Fetched(v)),
+            Step::Ready => return Ok(()),
+            Step::Stopped(e) => return Err(e),
+        }
+    }
+    Err(tr("The update stopped halfway").into())
 }
 fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
     let mut told = 0;

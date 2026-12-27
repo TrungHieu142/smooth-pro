@@ -785,7 +785,7 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("There is no account and no tracking. Notes, codes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            if cfg!(feature = "msi") {
+            if !crate::update::possible() {
                 l.note(tr("Optional online features include weather, calendars, GitHub activity, web searches and custom usage limits."));
             } else {
                 l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
@@ -796,13 +796,13 @@ fn rows(l: &mut List, p: Page) {
             l.section(smooth_core::APP);
             let u = &st.update;
             let title = format!("{} {}", tr("Version"), Version::own());
-            if cfg!(feature = "msi") {
+            if !crate::update::possible() {
                 l.button(&title, tr("Managed by Windows Installer"), tr("Open Installed apps"), Act::Url("ms-settings:appsfeatures".into()));
                 l.note(tr("Install a newer MSI to update Smooth"));
             } else {
                 let last = || u.looked.map_or(String::new(), |t| format!("{} {}", tr("looked at"), st.clock(minutes(t))));
                 match (&u.stage, u.newer()) {
-                    (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
+                    (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, crate::update::at_work(), 0.0)),
                     (_, Some(r)) => l.button(&title, &tr("Smooth {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
                     (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
                     (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
@@ -810,6 +810,9 @@ fn rows(l: &mut List, p: Page) {
                     (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
                 }
                 l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
+                if let Some(r) = u.origin.as_ref().filter(|r| r.version > smooth_core::release::ORIGIN_HERE) {
+                    l.button(&format!("{} {}", tr("Original Smooth"), r.version), tr("Does not fit in by itself; choose what to take over"), tr("See what is new"), Act::Url(r.page.clone()));
+                }
             }
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);

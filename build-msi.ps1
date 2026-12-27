@@ -8,6 +8,8 @@ try {
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'MSI builds require a numeric version.' }
     if ((rustc -vV) -notcontains 'host: x86_64-pc-windows-msvc') { throw 'Use the x64 Windows MSVC toolchain.' }
 
+    # An update merges into this folder. cap-nhat.ps1 names it when it builds elsewhere.
+    if (-not $env:SMOOTH_SOURCE) { $env:SMOOTH_SOURCE = $PSScriptRoot }
     cargo build --release --locked -p smooth-shell --features msi
     if ($LASTEXITCODE -ne 0) { throw 'Smooth Pro failed to build.' }
     $exe = Join-Path $metadata.target_directory 'release\smooth.exe'

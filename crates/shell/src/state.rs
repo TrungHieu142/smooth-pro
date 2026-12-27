@@ -329,6 +329,8 @@ pub enum To {
     /// A thread of T3 Code.
     Thread(String),
     Update,
+    /// A page on the internet.
+    Page(String),
 }
 
 /// What is known about new versions.
@@ -339,6 +341,8 @@ pub struct Update {
     pub stage: Stage,
     /// When GitHub answered last, in local time.
     pub looked: Option<i64>,
+    /// The newest version of what this program is made from.
+    pub origin: Option<Release>,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Stage {

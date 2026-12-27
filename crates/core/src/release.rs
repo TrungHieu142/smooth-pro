@@ -1,10 +1,15 @@
 //! New versions: what GitHub says about the newest one, and what is remembered from one run to the next.
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 
 /// Where releases come from.
 pub const REPO: &str = "100dayvibecoding/smooth-pro";
+/// Where Smooth Pro comes from itself. A personal build only tells about its versions.
+pub const ORIGIN: &str = "fursonek/smooth";
+/// The one that is part of this source.
+pub const ORIGIN_HERE: Version = Version(0, 5, 0);
 /// The file of a release that is the program.
 const FILE: &str = "smooth.exe";
 /// Nothing this program has a reason to be bigger than.
@@ -53,26 +58,63 @@ pub struct Release {
 /// The answer of `/repos/…/releases/latest`. A release that lacks anything needed to check the file is none.
 pub fn read(json: &str) -> Option<Release> {
     let v: Value = serde_json::from_str(json).ok()?;
-    let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool).unwrap_or(false)) {
-        return None;
-    }
+    let told = news(json, REPO)?;
     let file = v.get("assets")?.as_array()?.iter().find(|a| text(a, "name") == FILE)?;
     let digest = text(file, "digest").to_lowercase();
     let r = Release {
-        version: Version::parse(&text(&v, "tag_name"))?,
-        notes: notes(&text(&v, "body")),
         url: text(file, "browser_download_url"),
         api: text(file, "url"),
         size: file.get("size")?.as_u64()?,
         sum: digest.strip_prefix("sha256:")?.into(),
-        page: text(&v, "html_url"),
+        ..told
     };
     let ours = r.url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
-        && r.api.starts_with(&format!("https://api.github.com/repos/{REPO}/releases/assets/"))
-        && r.page.starts_with(&format!("https://github.com/{REPO}/releases/"));
+        && r.api.starts_with(&format!("https://api.github.com/repos/{REPO}/releases/assets/"));
     let whole = r.sum.len() == 64 && r.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=LARGEST).contains(&r.size);
     (ours && whole).then_some(r)
+}
+
+fn text(v: &Value, k: &str) -> String {
+    v.get(k).and_then(Value::as_str).unwrap_or("").to_string()
+}
+/// The same answer for somebody who does not want the file, only what is new.
+pub fn news(json: &str, repo: &str) -> Option<Release> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool).unwrap_or(false)) {
+        return None;
+    }
+    let page = text(&v, "html_url");
+    page.starts_with(&format!("https://github.com/{repo}/releases/")).then_some(())?;
+    Some(Release { version: Version::parse(&text(&v, "tag_name"))?, notes: notes(&text(&v, "body")), url: String::new(), api: String::new(), size: 0, sum: String::new(), page })
+}
+
+/// What `cap-nhat.ps1` says while it merges and builds.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    Part(f32),
+    /// Only installing is left, for which the program has to end.
+    Ready,
+    Stopped(String),
+}
+impl Step {
+    pub fn read(line: &str) -> Option<Step> {
+        let line = line.trim();
+        if line == "ready" {
+            return Some(Step::Ready);
+        }
+        let Some(why) = line.strip_prefix("stop ") else { return line.parse::<u8>().ok().filter(|n| *n <= 100).map(|n| Step::Part(n as f32 / 100.0)) };
+        let (why, what) = why.split_once(' ').unwrap_or((why, ""));
+        let text = match why {
+            "unsaved" => tr("The source has changes that are not saved in Git yet"),
+            "merge" => tr("The new version clashes with your changes in: {}"),
+            "fetch" => tr("The new version could not be fetched"),
+            "tests" => tr("The new version did not pass its tests"),
+            "build" => tr("The new version could not be built"),
+            "tools" => tr("Something needed for building is missing: {}"),
+            _ => tr("The update stopped halfway"),
+        };
+        Some(Step::Stopped(text.replace("{}", if what.is_empty() { "?" } else { what })))
+    }
 }
 
 /// The Markdown of a release as plain lines.
@@ -124,6 +166,8 @@ pub struct Memory {
     pub told: String,
     /// One that did not start and was taken back.
     pub failed: String,
+    /// The newest one of `ORIGIN` the user was told about.
+    pub origin: String,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
@@ -141,9 +185,15 @@ impl Memory {
     }
     /// Whether this version is still news. It is only once.
     pub fn tell(&mut self, v: Version) -> bool {
-        let new = Version::parse(&self.told).is_none_or(|t| t < v);
+        Self::once(&mut self.told, v)
+    }
+    pub fn tell_origin(&mut self, v: Version) -> bool {
+        v > ORIGIN_HERE && Self::once(&mut self.origin, v)
+    }
+    fn once(told: &mut String, v: Version) -> bool {
+        let new = Version::parse(told).is_none_or(|t| t < v);
         if new {
-            self.told = v.to_string();
+            *told = v.to_string();
         }
         new
     }
@@ -195,6 +245,26 @@ mod tests {
         assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/fursonek/smooth-shell/releases/download/v0.3.0/smooth.exe".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe".into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
+    }
+    #[test]
+    fn what_is_new_needs_no_file() {
+        let json = r#"{"tag_name": "v0.6.0", "html_url": "https://github.com/fursonek/smooth/releases/tag/v0.6.0", "body": "- A", "assets": []}"#;
+        let r = news(json, ORIGIN).unwrap();
+        assert_eq!((r.version, r.notes.len()), (Version(0, 6, 0), 1));
+        assert_eq!((news(json, REPO), read(json)), (None, None));
+        let mut m = Memory::default();
+        assert!(!m.tell_origin(ORIGIN_HERE) && m.tell_origin(r.version) && !m.tell_origin(r.version));
+        assert_eq!(m.told, "", "the two are told apart");
+    }
+    #[test]
+    fn steps_of_the_script() {
+        assert_eq!((Step::read("45\r"), Step::read("ready")), (Some(Step::Part(0.45)), Some(Step::Ready)));
+        assert_eq!((Step::read(""), Step::read("300"), Step::read("Compiling x")), (None, None, None));
+        let Some(Step::Stopped(e)) = Step::read("stop merge app.rs, bar.rs") else { panic!() };
+        assert!(e.contains("app.rs, bar.rs") && !e.contains("{}"), "{e}");
+        for why in ["unsaved", "fetch", "tests", "build", "tools git", "halfway", "merge"] {
+            assert!(matches!(Step::read(&format!("stop {why}")), Some(Step::Stopped(e)) if !e.contains("{}")));
+        }
     }
     #[test]
     fn told_once() {
