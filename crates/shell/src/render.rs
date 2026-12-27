@@ -54,6 +54,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 "day" => BuiltIn::Day,
                 "focus" => BuiltIn::Focus,
                 "classic" => BuiltIn::Classic,
+                "liquid" => BuiltIn::Liquid,
                 _ => BuiltIn::Midnight,
             };
             id.make(&st.cfg).apply(&mut st.cfg, Parts::ALL);
@@ -62,6 +63,9 @@ pub fn run(args: &[String]) -> Result<()> {
         if has("wrapped") {
             st.cfg.bar.geometry.wrap_widgets = true;
             st.cfg.bar.geometry.width = 55;
+        }
+        if has("grouped") {
+            st.cfg.bar.join(Island::Memory, Island::Pill);
         }
         if has("folders") {
             for t in st.tasks.iter().skip(1).take(3) {
@@ -359,7 +363,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             }
             _ => {}
         }
-        let mut ctx = Ctx { wrapped: 0, extra: 0, apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let mut ctx = Ctx { wrapped: 0, tight: 0, extra: 0, apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole {
             layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
@@ -406,7 +410,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             let view = serde_json::json!({
                 "file": file(""), "at": four(r), "radius": views::radius(&st,ctx.monitor,&what, r.h), "sprites": sprites,
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
-                "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
+                "wave": out.wave.map(|(r, c, _)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
                 "windows": out.thumbs.iter().map(|(h, r)| serde_json::json!({ "id": h, "at": four(*r) })).collect::<Vec<_>>(),
                 "spots": out.spots.iter().map(|s| serde_json::json!({ "name": s.label, "at": four(s.r) })).collect::<Vec<_>>(),
@@ -449,7 +453,12 @@ fn glass(p: &mut Painter, st: &State, r: Rect, w: &What) {
         let g = i as f32 * f.reach.unwrap_or(34) as f32 / 21.0;
         p.fill(rect(r.x - g, r.y - g + f.offset.unwrap_or(5) as f32, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(0.018 * shadow));
     }
-    p.fill_gradient(r, radius, &[(0.0, pal.tint.0), (1.0, pal.tint.1)], false);
+    if f.gloss == Some(true) {
+        let stops = smooth_compose::glass::GLOSS.map(|(at, light)| (at, Color::WHITE.alpha(light).over(pal.tint.0.mix(pal.tint.1, at))));
+        p.fill_gradient(r, radius, &stops, false);
+    } else {
+        p.fill_gradient(r, radius, &[(0.0, pal.tint.0), (1.0, pal.tint.1)], false);
+    }
     if f.border != Some(0) {
         p.stroke(r, radius, f.border.unwrap_or(1) as f32, pal.rim);
     }
@@ -471,11 +480,8 @@ fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, expanded: bool
             }
             draw_sprite(p, &st.palette(w, ctx.monitor), &s.draw, s.r);
         }
-        if let Some((r, c)) = out.wave {
-            for i in 0..5 {
-                let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
-                p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
-            }
+        if let Some((r, c, bars)) = out.wave {
+            views::bar::still(p, r, c, bars);
         }
         if let Some((r, t, s)) = &out.marquee {
             p.text(t, *r, *s);
@@ -506,7 +512,7 @@ fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, expanded: bool
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { wrapped: 0, extra: 0, apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { wrapped: 0, tight: 0, extra: 0, apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let opened = matches!(list, [What::Island(Island::Tray), What::Overflow]);
     let (w, h) = match list.first() {
         _ if opened => {
@@ -555,9 +561,17 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                         p.fill(rect(x, r.y + 8.0, 1.0, r.h - 16.0), 0.0, st.pal.text.alpha(0.22));
                     }
                 }
+                let blocks = layout::blocks(st, &all);
+                for (members, r) in &blocks {
+                    glass(p, st, r.offset(0.0, h - ctx.h), &What::Island(members[0]));
+                }
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
+                    if blocks.iter().any(|b| b.0.contains(&i)) {
+                        view(p, st, ctx, &what, r, false);
+                        continue;
+                    }
                     if !joined || st.cfg.look.surfaces.tiles.contains_key(&i) {
                         glass(p, st, r, &what);
                     }

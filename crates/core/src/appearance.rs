@@ -61,9 +61,29 @@ pub struct Finish {
     pub ink: Option<Ink>,
     pub secondary: Option<String>,
     pub legible: Option<bool>,
+    /// Light caught by the upper and the lower edge, as on a thick piece of glass.
+    pub gloss: Option<bool>,
 }
 
 impl Finish {
+    /// Clear glass with bright edges, as on a phone.
+    pub fn liquid() -> Self {
+        Self {
+            material: Some(Glass::Clear),
+            paint: Some(Paint::Custom),
+            color: Some("#0C0C0E".into()),
+            gradient: Some(false),
+            opacity: Some(50),
+            border: Some(1),
+            border_color: Some("#FFFFFF".into()),
+            border_opacity: Some(40),
+            shadow: Some(45),
+            reach: Some(24),
+            ink: Some(Ink::Light),
+            gloss: Some(true),
+            ..Default::default()
+        }
+    }
     pub fn overlay(&mut self, layer: &Self) {
         macro_rules! inherit {
             ($($key:ident),+) => {
@@ -90,7 +110,8 @@ impl Finish {
             offset,
             ink,
             secondary,
-            legible
+            legible,
+            gloss
         );
     }
 
@@ -328,5 +349,8 @@ mod tests {
         assert_eq!(live.effective(Glass::Live, false, true), Glass::Wallpaper);
         assert_eq!(live.effective(Glass::Live, true, true), Glass::Live);
         assert_eq!(live.effective(Glass::Solid, false, true), Glass::Solid);
+        // Clear glass needs nothing from Windows but the wish to see through things.
+        let clear = Finish::liquid();
+        assert_eq!((clear.effective(Glass::Live, true, false), clear.effective(Glass::Live, false, true)), (Glass::Clear, Glass::Solid));
     }
 }

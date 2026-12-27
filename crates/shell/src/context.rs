@@ -65,6 +65,25 @@ impl State {
     pub fn margin(&self, id: isize) -> f32 {
         self.display(id).and_then(|d| d.margin).unwrap_or(self.cfg.bar.geometry.margin) as f32
     }
+    /// The space between the bar and the edge of the screen. Nothing is seen of it on a black strip.
+    pub fn below(&self, id: isize) -> f32 {
+        if self.fills(id) {
+            0.0
+        } else {
+            self.margin(id)
+        }
+    }
+    /// The height of the row with the Home tile. That one is a little taller than the others, but less so on a black strip.
+    pub fn home_height(&self, id: isize) -> f32 {
+        if self.fills(id) {
+            self.low_home_height()
+        } else {
+            self.cfg.bar.home_height()
+        }
+    }
+    pub fn low_home_height(&self) -> f32 {
+        self.cfg.bar.home_height().min(self.cfg.bar.height() + 4.0)
+    }
     pub fn gap(&self, id: isize) -> f32 {
         self.display(id).and_then(|d| d.gap).unwrap_or(self.cfg.bar.spacing) as f32
     }

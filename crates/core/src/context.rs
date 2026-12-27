@@ -1,6 +1,6 @@
 //! Context overrides are applied at render time and never written into the base layout.
-use crate::appearance::Finish;
-use crate::config::{Alignment, Edge, Glass, Island, Size};
+use crate::appearance::{Finish, Ink, Paint};
+use crate::config::{Alignment, Bar, Edge, Glass, Hide, Island, Size};
 use crate::preset::Preset;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -37,6 +37,10 @@ pub struct Rules {
     pub battery_calm: bool,
     pub maximized: bool,
     pub max_opacity: u8,
+    /// While a window is maximised, the strip it leaves for the bar is black and only as high as the tiles need.
+    pub fill: bool,
+    /// And the tiles spread out to both edges.
+    pub spread: bool,
     pub schedule: Schedule,
     pub day: u8,
     pub night: u8,
@@ -56,6 +60,8 @@ impl Default for Rules {
             battery_calm: false,
             maximized: false,
             max_opacity: 78,
+            fill: true,
+            spread: true,
             schedule: Schedule::Manual,
             day: 7,
             night: 19,
@@ -115,6 +121,25 @@ impl Rules {
             f.material = Some(Glass::Wallpaper);
         }
     }
+    /// Is the strip around the bar to be filled? Only one that windows keep clear of: elsewhere it would cover them.
+    pub fn fills(&self, bar: &Bar) -> bool {
+        self.fill && !self.paused && bar.reserve_space && bar.hide == Hide::Never
+    }
+    /// Tiles on the filled strip are part of it: one even black, whatever they look like otherwise.
+    pub fn blacken(f: &mut Finish) {
+        f.material = Some(Glass::Solid);
+        f.paint = Some(Paint::Custom);
+        f.color = Some("#000000".into());
+        f.gradient = Some(false);
+        f.opacity = Some(100);
+        f.border = Some(0);
+        f.border_opacity = Some(0);
+        f.highlight = Some(0);
+        f.shadow = Some(0);
+        f.ink = Some(Ink::Light);
+        f.secondary = None;
+        f.gloss = Some(false);
+    }
 }
 
 #[cfg(test)]
@@ -165,5 +190,31 @@ mod tests {
         let mut reset = base.clone();
         r.overlay(&mut reset, true, true);
         assert_eq!(base, reset);
+    }
+    #[test]
+    fn only_a_strip_that_windows_keep_clear_of_is_filled() {
+        let (mut r, mut bar) = (Rules::default(), Bar::default());
+        assert!(r.fills(&bar));
+        bar.reserve_space = false;
+        assert!(!r.fills(&bar), "maximised windows reach under the bar");
+        (bar.reserve_space, bar.hide) = (true, Hide::Always);
+        assert!(!r.fills(&bar));
+        bar.hide = Hide::Never;
+        r.paused = true;
+        assert!(!r.fills(&bar));
+        (r.paused, r.fill) = (false, false);
+        assert!(!r.fills(&bar));
+    }
+    #[test]
+    fn filled_tiles_are_black_with_light_text_in_every_theme() {
+        use crate::color::{rgb, Color, Palette};
+        for dark in [true, false] {
+            let base = Palette::new(dark, rgb(0x7aa2f7), 0.62);
+            let mut f = Finish { color: Some("#ffffff".into()), paint: Some(Paint::Custom), ink: Some(Ink::Dark), secondary: Some("#101010".into()), ..Default::default() };
+            Rules::blacken(&mut f);
+            let p = f.palette(base, rgb(0x7aa2f7), None, true);
+            assert_eq!((p.solid, p.tint.0, p.tint.1), (Color::BLACK, Color::BLACK, Color::BLACK));
+            assert!(p.dark && p.text.contrast(p.solid) > 7.0 && p.dim.contrast(p.solid) > 4.5);
+        }
     }
 }

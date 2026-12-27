@@ -35,6 +35,8 @@ pub enum Backdrop {
     /// The wallpaper, blurred once. Placed at the origin of the overlay.
     Wallpaper(CompositionBrush),
     Solid,
+    /// Nothing: what is behind shows as it is.
+    Clear,
 }
 
 #[derive(Clone)]
@@ -47,7 +49,13 @@ pub struct GlassStyle {
     pub border: f32,
     pub highlight: f32,
     pub saturation: f32,
+    /// Glossy glass, with the glow along the inside of its edges.
+    pub gloss: Option<CompositionNineGridBrush>,
 }
+/// Where light is caught on glossy glass, from top to bottom, and how much of it.
+pub const GLOSS: [(f32, f32); 4] = [(0.0, 0.10), (0.3, 0.03), (0.7, 0.0), (1.0, 0.05)];
+/// The same for the rim, as a part of its strength.
+pub const GLOSS_RIM: [(f32, f32); 4] = [(0.0, 1.0), (0.4, 0.5), (0.65, 0.45), (1.0, 0.85)];
 
 impl GlassStyle {
     pub fn new(gfx: &Rc<Gfx>, scale: f32, extent: u8, corner: u8) -> Result<GlassStyle> {
@@ -61,10 +69,41 @@ impl GlassStyle {
         let nine = gfx.compositor.CreateNineGridBrush()?;
         nine.SetInsets(inset)?;
         nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop: Backdrop::Solid, shadow: nine, shadow_reach: reach, shadow_opacity: 1.0, shadow_offset: (reach * 0.18).round(), border: 1.0, highlight: 0.7, saturation: 1.0 })
+        Ok(GlassStyle { backdrop: Backdrop::Solid, shadow: nine, shadow_reach: reach, shadow_opacity: 1.0, shadow_offset: (reach * 0.18).round(), border: 1.0, highlight: 0.7, saturation: 1.0, gloss: None })
+    }
+    /// Light that enters at the edges and fades towards the middle. `corner` is that of the glass or a bit less.
+    pub fn glow(gfx: &Rc<Gfx>, scale: f32, corner: f32) -> Result<CompositionNineGridBrush> {
+        let inset = (corner * scale).round().max(1.0);
+        let n = (inset * 2.0) as u32 + 2;
+        let layer = gfx.layer()?;
+        layer.paint(n as f32, n as f32, 1.0, |p| p.raw(n, n, &glow_pixels(n, inset, scale)))?;
+        layer.stretch()?;
+        let nine = gfx.compositor.CreateNineGridBrush()?;
+        nine.SetInsets(inset)?;
+        nine.SetSource(layer.brush())?;
+        Ok(nine)
     }
 }
 
+/// How much light there is `d` units inside the edge.
+pub fn glow_at(d: f32) -> f32 {
+    0.34 * (-d.max(0.0) / 1.6).exp() + 0.17 * (-d.max(0.0) / 6.0).exp()
+}
+fn glow_pixels(n: u32, corner: f32, scale: f32) -> Vec<u8> {
+    let half = n as f32 / 2.0;
+    let mut out = Vec::with_capacity((n * n * 4) as usize);
+    for y in 0..n {
+        for x in 0..n {
+            let (px, py) = ((x as f32 + 0.5 - half).abs(), (y as f32 + 0.5 - half).abs());
+            let (qx, qy) = (px - half + corner, py - half + corner);
+            let inside = corner - qx.max(0.0).hypot(qy.max(0.0)) - qx.max(qy).min(0.0);
+            // Premultiplied white.
+            let a = (glow_at(inside / scale) * 255.0).round() as u8;
+            out.extend_from_slice(&[a, a, a, a]);
+        }
+    }
+    out
+}
 fn shadow_pixels(n: u32, reach: f32, corner: f32, strength: f32) -> Vec<u8> {
     let half = n as f32 / 2.0;
     let edge = half - reach;
@@ -98,6 +137,7 @@ pub struct Glass {
     props: CompositionPropertySet,
     backdrop: SpriteVisual,
     tint: SpriteVisual,
+    glow: SpriteVisual,
     shadow: SpriteVisual,
     rim: ShapeVisual,
     /// Clipped to the shape; its origin is the overlay's origin.
@@ -144,8 +184,8 @@ impl Glass {
         let body = c.CreateContainerVisual()?;
         body.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
         body.SetClip(&c.CreateGeometricClipWithGeometry(&geo)?)?;
-        let (backdrop, tint) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
-        for v in [&backdrop, &tint] {
+        let (backdrop, tint, glow) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
+        for v in [&backdrop, &tint, &glow] {
             v.StartAnimation(h!("Offset"), &pos3)?;
             v.StartAnimation(h!("Size"), &size)?;
             body.Children()?.InsertAtTop(v)?;
@@ -177,6 +217,7 @@ impl Glass {
             props,
             backdrop,
             tint,
+            glow,
             shadow,
             rim,
             content,
@@ -214,6 +255,7 @@ impl Glass {
             let source: CompositionBrush = match &s.backdrop {
                 Backdrop::Live => c.CreateHostBackdropBrush()?.cast()?,
                 Backdrop::Wallpaper(b) => b.clone(),
+                Backdrop::Clear => return self.backdrop.SetBrush(None::<&CompositionBrush>),
                 Backdrop::Solid => return self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?),
             };
             if (s.saturation - 1.0).abs() < 0.001 {
@@ -253,15 +295,24 @@ impl Glass {
         let tint = c.CreateLinearGradientBrush()?;
         tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         tint.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
+        let stops: Vec<(f32, Color)> =
+            if s.gloss.is_some() { GLOSS.iter().map(|&(at, light)| (at, Color::WHITE.alpha(light).over(p.tint.0.mix(p.tint.1, at)))).collect() } else { vec![(0.0, p.tint.0), (1.0, p.tint.1)] };
+        for (at, color) in stops {
+            tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(color))?)?;
+        }
         self.tint.SetBrush(&tint)?;
+        if let Some(light) = &s.gloss {
+            self.glow.SetBrush(light)?;
+        }
+        self.glow.SetIsVisible(s.gloss.is_some())?;
 
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * (1.0 - s.highlight))))?)?;
+        let plain = [(0.0, 1.0), (1.0, 1.0 - s.highlight)];
+        for &(at, part) in if s.gloss.is_some() { &GLOSS_RIM[..] } else { &plain[..] } {
+            rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(p.rim.alpha(p.rim.a * part)))?)?;
+        }
         let shape = self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?;
         self.props.InsertScalar(h!("stroke"), s.border)?;
         self.rim.SetIsVisible(s.border > 0.0 && p.rim.a > 0.0)?;
@@ -282,6 +333,7 @@ impl Glass {
         let opacity = if visible { 1.0 } else { 0.0 };
         self.backdrop.SetOpacity(opacity)?;
         self.tint.SetOpacity(opacity)?;
+        self.glow.SetOpacity(opacity)?;
         self.rim.SetOpacity(opacity)?;
         self.shadow.SetIsVisible(visible && self.shadow.Opacity()? > 0.0)
     }

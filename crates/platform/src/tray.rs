@@ -351,7 +351,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             // Everything else that programs ask of the taskbar goes to the real one.
-            _ if m >= WM_USER => forward(m, w, l),
+            _ if m >= WM_USER || m == WM_COMMAND => forward(m, w, l),
             _ => DefWindowProcW(h, m, w, l),
         }
     }

@@ -5,6 +5,7 @@ use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer};
 use smooth_core::appearance::{Finish, Scope};
 use smooth_core::color::Palette;
 use smooth_core::config::Glass;
+use smooth_core::context::Rules;
 use smooth_platform::util::win11;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -34,7 +35,29 @@ impl State {
     pub fn surfaces(&self) -> &smooth_core::appearance::Surfaces {
         self.scheduled_preset().map_or(&self.cfg.look.surfaces, |p| &p.surfaces)
     }
+    /// Is the strip of the bar black on this screen? Not while a style is being tried out.
+    pub fn fills(&self, monitor: isize) -> bool {
+        self.filled.contains(&monitor) && !self.editor.previewing()
+    }
+    /// And do its tiles reach from one edge to the other?
+    pub fn spreads(&self, monitor: isize) -> bool {
+        self.cfg.context.spread && self.fills(monitor)
+    }
     pub fn finish(&self, scope: Scope, monitor: isize) -> Finish {
+        let mut f = self.own_finish(scope, monitor);
+        if self.fills(monitor) && matches!(scope, Scope::Taskbar | Scope::Tile(_)) {
+            Rules::blacken(&mut f);
+        }
+        // A window has its own edges, and nothing shows through.
+        if monitor == crate::overlay::DESK && scope == Scope::Settings {
+            f.material = Some(Glass::Solid);
+            (f.radius, f.border, f.border_opacity, f.shadow) = (Some(0), Some(0), Some(0), Some(0));
+            f.gloss = Some(false);
+        }
+        f
+    }
+    /// What it looks like when no window is maximised above the bar: what the settings show and change.
+    pub fn own_finish(&self, scope: Scope, monitor: isize) -> Finish {
         let display = self.display(monitor);
         let mut f = self.surfaces().resolve(scope, display.map(|d| &d.finish));
         if !self.editor.previewing() && matches!(scope, Scope::Taskbar | Scope::Tile(_)) {
@@ -58,6 +81,8 @@ pub struct Styles {
     table: HashMap<Scope, GlassStyle>,
     walls: HashMap<u8, (Rc<Bitmap>, Layer)>,
     shadows: HashMap<(u8, u8), GlassStyle>,
+    /// By corner radius.
+    glows: HashMap<u8, windows::UI::Composition::CompositionNineGridBrush>,
 }
 
 impl Styles {
@@ -84,6 +109,7 @@ impl Styles {
             s.backdrop = match material {
                 Glass::Solid => Backdrop::Solid,
                 Glass::Live => Backdrop::Live,
+                Glass::Clear => Backdrop::Clear,
                 Glass::Wallpaper => {
                     let level = f.blur.unwrap_or(9);
                     if let Some(b) = wallpapers.get(&(id, level)) {
@@ -113,6 +139,20 @@ impl Styles {
             }
             s.border = f.border.unwrap_or(1) as f32;
             s.highlight = f.highlight.unwrap_or(70) as f32 / 100.0;
+            if f.gloss == Some(true) {
+                let bar = matches!(scope, Scope::Taskbar | Scope::Tile(_));
+                let corner = f.radius.map_or(if bar { 24.0 } else { 28.0 }, f32::from);
+                // Both corners have to fit into the height of the bar.
+                let corner = if bar { corner.min(st.cfg.bar.height() / 2.0 - 1.0) } else { corner };
+                s.gloss = Some(match self.glows.get(&(corner as u8)) {
+                    Some(b) => b.clone(),
+                    None => {
+                        let b = GlassStyle::glow(gfx, scale, corner.floor().max(2.0))?;
+                        self.glows.insert(corner as u8, b.clone());
+                        b
+                    }
+                });
+            }
             table.insert(scope, s);
         }
         self.shadows.retain(|key, _| used.contains(key));

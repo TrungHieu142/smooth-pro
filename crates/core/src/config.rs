@@ -64,7 +64,7 @@ choice!(Indicator { Line, Dot, Highlight, Outline, Off });
 choice!(HomeMode { Greeting, Icon, Activity, Hidden });
 choice!(HomeIdle { Greeting, Date, Clock, Custom });
 choice!(Popups { Tray, Center, Off });
-choice!(Glass { Live, Wallpaper, Solid });
+choice!(Glass { Live, Wallpaper, Solid, Clear });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
@@ -176,6 +176,10 @@ pub struct General {
     pub size: Size,
     pub replace_taskbar: bool,
     pub win_key: bool,
+    /// The Start menu of Windows instead of ours.
+    pub windows_start: bool,
+    /// The Start button carries the logo of Windows, not the mark of Smooth Pro.
+    pub windows_logo: bool,
     pub alt_tab: bool,
     pub media_keys: bool,
     /// Win+V opens our list of copied things.
@@ -221,6 +225,8 @@ pub struct Bar {
     pub grouping: Grouping,
     pub buttons: AppButtons,
     pub compact_widgets: bool,
+    /// The other tiles get narrower when there are many apps, before any app has to go to "More".
+    pub make_room: bool,
     pub lock_order: bool,
     /// Includes widgets switched off after arranging them, so they return to their slots.
     pub order: Vec<Island>,
@@ -261,8 +267,12 @@ pub struct Geometry {
     pub start_size: u8,
     pub vertical: Vertical,
     pub offset: i16,
+    /// Where the middle of Start and the apps goes, in percent of the screen, when they are the anchor.
+    pub apps_at: u8,
     pub width: u8,
     pub locked: Vec<Island>,
+    /// Tiles that share one background and stay side by side.
+    pub groups: Vec<Vec<Island>>,
     pub priority: BTreeMap<Island, Priority>,
     pub anchors: BTreeMap<Island, Alignment>,
     pub min_width: BTreeMap<Island, u16>,
@@ -282,8 +292,10 @@ impl Default for Geometry {
             start_size: 26,
             vertical: Vertical::Center,
             offset: 0,
+            apps_at: 50,
             width: 100,
             locked: vec![],
+            groups: vec![],
             priority: BTreeMap::new(),
             anchors: BTreeMap::new(),
             min_width: BTreeMap::new(),
@@ -300,12 +312,18 @@ impl Geometry {
         self.icon_gap = self.icon_gap.clamp(2, 32);
         self.start_size = self.start_size.clamp(14, 40);
         self.offset = self.offset.clamp(-500, 500);
+        self.apps_at = self.apps_at.min(100);
         self.width = self.width.clamp(35, 100);
         for w in self.min_width.values_mut().chain(self.max_width.values_mut()) {
             *w = (*w).min(600);
         }
         self.locked.sort_unstable();
         self.locked.dedup();
+        let mut seen = std::collections::HashSet::new();
+        for g in &mut self.groups {
+            g.retain(|i| seen.insert(*i));
+        }
+        self.groups.retain(|g| g.len() > 1);
     }
 }
 
@@ -338,7 +356,56 @@ pub struct Widgets {
     pub remaining: bool,
     pub keep_timer: bool,
     pub keep_paused: bool,
+    pub waves: Waves,
     pub actions: BTreeMap<Island, WidgetAction>,
+}
+/// The bars next to the music that is playing. Sizes are units of the interface.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Waves {
+    pub show: bool,
+    /// Left of the cover instead of behind the title.
+    pub first: bool,
+    pub bars: u8,
+    pub width: u8,
+    pub gap: u8,
+    pub height: u8,
+    /// They grow from the bottom instead of from the middle.
+    pub bottom: bool,
+    pub round: bool,
+    /// Dots are left of them while it is quiet.
+    pub dots: bool,
+    /// 1 to 3.
+    pub sensitivity: u8,
+    /// `#rrggbb`; empty follows the album cover or the accent.
+    pub color: String,
+}
+impl Default for Waves {
+    fn default() -> Self {
+        Self { show: true, first: false, bars: 5, width: 3, gap: 2, height: 20, bottom: false, round: true, dots: true, sensitivity: 2, color: String::new() }
+    }
+}
+impl Waves {
+    pub fn length(&self) -> f32 {
+        let (n, w, gap) = (self.bars as f32, self.width as f32, self.gap as f32);
+        n * w + (n - 1.0) * gap
+    }
+    /// How high a bar stands at this loudness, both 0–1.
+    pub fn level(&self, v: f32) -> f32 {
+        let gain = match self.sensitivity {
+            ..=1 => 0.65,
+            2 => 1.0,
+            _ => 1.45,
+        };
+        (v * gain).clamp(0.0, 1.0)
+    }
+    fn repair(&mut self) {
+        self.bars = self.bars.clamp(1, 20);
+        self.width = self.width.clamp(1, 8);
+        self.gap = self.gap.clamp(1, 8);
+        self.height = self.height.clamp(8, 36);
+        self.sensitivity = self.sensitivity.clamp(1, 3);
+    }
 }
 impl Default for Widgets {
     fn default() -> Self {
@@ -369,6 +436,7 @@ impl Default for Widgets {
             remaining: false,
             keep_timer: false,
             keep_paused: true,
+            waves: Waves::default(),
             actions: BTreeMap::new(),
         }
     }
@@ -540,25 +608,121 @@ impl Bar {
         }
     }
 
+    fn group(&self, i: Island) -> Option<&Vec<Island>> {
+        self.geometry.groups.iter().find(|g| g.contains(&i))
+    }
+    pub fn same_group(&self, a: Island, b: Island) -> bool {
+        self.group(a).is_some_and(|g| g.contains(&b))
+    }
+    /// Does it share its background with another tile that is switched on?
+    pub fn grouped(&self, i: Island) -> bool {
+        self.group(i).is_some_and(|g| g.iter().any(|&o| o != i && self.shows(o)))
+    }
+    /// The members of a group stand where its first one is.
+    fn gather(&self, order: &mut Vec<Island>) {
+        for g in &self.geometry.groups {
+            let members: Vec<_> = order.iter().copied().filter(|i| g.contains(i)).collect();
+            if let Some(at) = order.iter().position(|i| g.contains(i)) {
+                order.retain(|i| !g.contains(i));
+                order.splice(at..at, members);
+            }
+        }
+    }
+    fn gather_all(&mut self) {
+        self.ensure_tray();
+        let mut order = std::mem::take(&mut self.order);
+        self.gather(&mut order);
+        self.order = order;
+    }
+    /// Make one tile of two, or of the groups they are in.
+    pub fn join(&mut self, a: Island, b: Island) {
+        if a == b || self.same_group(a, b) {
+            return;
+        }
+        let mut all = vec![a, b];
+        for g in &self.geometry.groups {
+            if g.contains(&a) || g.contains(&b) {
+                all.extend(g.iter().filter(|i| **i != a && **i != b));
+            }
+        }
+        self.geometry.groups.retain(|g| !g.contains(&a) && !g.contains(&b));
+        self.geometry.groups.push(all);
+        self.gather_all();
+    }
+    /// Take one tile out of its group.
+    pub fn leave(&mut self, i: Island) {
+        self.gather_all();
+        for g in &mut self.geometry.groups {
+            g.retain(|o| *o != i);
+        }
+        self.geometry.groups.retain(|g| g.len() > 1);
+        self.gather_all();
+    }
+    /// Divide a group in front of this tile.
+    pub fn cut_before(&mut self, i: Island) {
+        self.gather_all();
+        let Some(n) = self.geometry.groups.iter().position(|g| g.contains(&i)) else { return };
+        let g = self.geometry.groups.remove(n);
+        let row: Vec<_> = self.order.iter().copied().filter(|o| g.contains(o)).collect();
+        let at = row.iter().position(|o| *o == i).unwrap_or(0);
+        self.geometry.groups.extend([&row[..at], &row[at..]].into_iter().filter(|g| g.len() > 1).map(<[Island]>::to_vec));
+    }
+
     /// The same order is used by the bar, the drag preview and Settings.
     pub fn arranged(&self, pin_tray: bool) -> Vec<Island> {
         let mut order: Vec<_> = self.order.iter().copied().filter(|i| !self.hidden_widgets.contains(i)).collect();
+        if !pin_tray && !order.contains(&Island::Tray) {
+            let at = order.iter().position(|i| *i == Island::Status).unwrap_or(0);
+            order.insert(at, Island::Tray);
+        }
+        self.gather(&mut order);
         if pin_tray {
             order.retain(|i| !i.system());
             order.extend([Island::Tray, Island::Status]);
-        } else if !order.contains(&Island::Tray) {
-            let at = order.iter().position(|i| *i == Island::Status).unwrap_or(0);
-            order.insert(at, Island::Tray);
         }
         order
     }
 
-    /// Move by identity, even if a smaller monitor has omitted some widgets.
+    /// Move by identity, even if a smaller monitor has omitted some widgets. A group moves as a whole
+    /// and nothing ends up inside another one; within a group its tiles change places.
     pub fn move_to(&mut self, item: Island, target: Island) {
         if item == target || self.locked(item) {
             return;
         }
-        self.ensure_tray();
+        self.gather_all();
+        if self.same_group(item, target) {
+            return self.shift(item, target);
+        }
+        let index = |i| self.order.iter().position(|o| *o == i);
+        let (Some(from), Some(to)) = (index(item), index(target)) else { return };
+        let of = |i| self.order.iter().copied().filter(|&o| o == i || self.same_group(i, o)).collect::<Vec<_>>();
+        let (mut moving, there) = (of(item), of(target));
+        let target = if from < to { there[there.len() - 1] } else { there[0] };
+        if from < to {
+            // The last one goes first, so that those behind it stay in order.
+            moving.reverse();
+            for (n, &i) in moving.iter().enumerate() {
+                self.shift(i, if n == 0 { target } else { self.before(moving[n - 1]) });
+            }
+        } else {
+            for (n, &i) in moving.iter().enumerate() {
+                self.shift(i, if n == 0 { target } else { self.after(moving[n - 1]) });
+            }
+        }
+        self.gather_all();
+    }
+    fn before(&self, i: Island) -> Island {
+        let at = self.order.iter().position(|o| *o == i).unwrap_or(0);
+        self.order[at.saturating_sub(1)]
+    }
+    fn after(&self, i: Island) -> Island {
+        let at = self.order.iter().position(|o| *o == i).unwrap_or(0);
+        self.order[(at + 1).min(self.order.len() - 1)]
+    }
+    fn shift(&mut self, item: Island, target: Island) {
+        if item == target || self.locked(item) {
+            return;
+        }
         let index = |i| self.order.iter().position(|o| *o == i);
         let (Some(from), Some(to)) = (index(item), index(target)) else { return };
         // A locked tile stays in its slot. Moving across it swaps the nearest
@@ -583,6 +747,7 @@ impl Bar {
         use Island::*;
         let default = [Disk, Network, Memory, Cpu, Github, ScreenTime, Wallpaper, Media, Timer, Pill, Apps, Ai, Tray, Status];
         self.order.sort_by_key(|i| default.iter().position(|d| d == i));
+        self.gather_all();
     }
 
     pub fn toggle_tray_pin(&mut self, key: &str) {
@@ -763,6 +928,8 @@ impl Default for General {
             size: Size::Normal,
             replace_taskbar: true,
             win_key: true,
+            windows_start: false,
+            windows_logo: true,
             alt_tab: true,
             media_keys: true,
             clips_key: true,
@@ -805,6 +972,7 @@ impl Default for Bar {
             grouping: Grouping::default(),
             buttons: AppButtons::default(),
             compact_widgets: false,
+            make_room: true,
             lock_order: false,
             order: vec![Disk, Memory, Cpu, Pill, Apps, Ai, Status],
             hidden_widgets: vec![],
@@ -948,6 +1116,7 @@ impl Config {
         self.look.panel_ms = self.look.panel_ms.min(800);
         self.context.repair();
         let w = &mut self.bar.widgets;
+        w.waves.repair();
         w.interval = w.interval.clamp(1, 10);
         w.average = w.average.clamp(1, 15);
         w.quiet_kb = w.quiet_kb.min(1024);
@@ -1201,5 +1370,60 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn grouped_tiles_stay_together_wherever_they_go() {
+        use Island::*;
+        let mut b = Config::default().bar;
+        b.order = vec![Disk, Memory, Pill, Apps, Cpu, Tray, Status];
+        b.hidden_widgets.clear();
+        b.join(Disk, Pill);
+        assert_eq!(b.arranged(false), [Disk, Pill, Memory, Apps, Cpu, Tray, Status]);
+        assert!(b.grouped(Disk) && b.grouped(Pill) && !b.grouped(Memory));
+        // To the right over one tile, then over another group, and back.
+        b.move_to(Disk, Memory);
+        assert_eq!(b.arranged(false), [Memory, Disk, Pill, Apps, Cpu, Tray, Status]);
+        b.join(Apps, Cpu);
+        b.move_to(Pill, Apps);
+        assert_eq!(b.arranged(false), [Memory, Apps, Cpu, Disk, Pill, Tray, Status]);
+        b.move_to(Disk, Cpu);
+        assert_eq!(b.arranged(false), [Memory, Disk, Pill, Apps, Cpu, Tray, Status]);
+        // A single tile goes around a group, not into it.
+        b.move_to(Memory, Disk);
+        assert_eq!(b.arranged(false), [Disk, Pill, Memory, Apps, Cpu, Tray, Status]);
+        b.move_to(Memory, Pill);
+        assert_eq!(b.arranged(false), [Memory, Disk, Pill, Apps, Cpu, Tray, Status]);
+        // Inside they change places.
+        b.move_to(Disk, Pill);
+        assert_eq!(b.arranged(false), [Memory, Pill, Disk, Apps, Cpu, Tray, Status]);
+        // Groups grow together, are divided, and a hidden member leaves nobody alone in one.
+        b.join(Disk, Apps);
+        assert_eq!(b.geometry.groups.len(), 1);
+        b.cut_before(Apps);
+        assert!(b.same_group(Pill, Disk) && b.same_group(Apps, Cpu) && !b.same_group(Disk, Apps));
+        b.toggle_widget(Disk);
+        assert!(!b.grouped(Pill));
+        b.leave(Cpu);
+        assert_eq!(b.geometry.groups.len(), 1);
+        // The system tiles pinned to the edge are no part of a group with others.
+        b.join(Apps, Tray);
+        assert_eq!(b.arranged(true), [Memory, Pill, Apps, Cpu, Tray, Status]);
+        b.geometry.groups = vec![vec![Disk, Disk], vec![Pill, Memory], vec![Memory, Cpu]];
+        b.geometry.repair();
+        assert_eq!(b.geometry.groups, [[Pill, Memory]]);
+    }
+    #[test]
+    fn waves_keep_their_looks_and_stay_within_bounds() {
+        let mut c = Config::default();
+        assert_eq!(c.bar.widgets.waves.length(), 23.0);
+        c.bar.widgets.waves = Waves { bars: 0, width: 90, gap: 0, height: 200, sensitivity: 9, color: "#FF0000".into(), bottom: true, ..Default::default() };
+        c.repair();
+        let w = c.bar.widgets.waves.clone();
+        assert_eq!((w.bars, w.width, w.gap, w.height, w.sensitivity), (1, 8, 1, 36, 3));
+        let text = toml::to_string(&c).unwrap();
+        assert_eq!(toml::from_str::<Config>(&text).unwrap().bar.widgets.waves, w);
+        // Louder with more sensitivity, silent stays silent.
+        let at = |sensitivity, v| Waves { sensitivity, ..Default::default() }.level(v);
+        assert!(at(1, 0.5) < at(2, 0.5) && at(2, 0.5) < at(3, 0.5) && at(3, 0.9) == 1.0 && at(3, 0.0) == 0.0);
     }
 }

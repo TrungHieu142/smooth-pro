@@ -13,9 +13,10 @@ pub enum BuiltIn {
     Focus,
     Day,
     Classic,
+    Liquid,
 }
 impl BuiltIn {
-    pub const ALL: [Self; 5] = [Self::Midnight, Self::Clear, Self::Focus, Self::Day, Self::Classic];
+    pub const ALL: [Self; 6] = [Self::Liquid, Self::Midnight, Self::Clear, Self::Focus, Self::Day, Self::Classic];
 
     pub fn make(self, cfg: &Config) -> Preset {
         let mut p = Preset::capture(cfg);
@@ -24,6 +25,15 @@ impl BuiltIn {
             Self::Clear => (Glass::Wallpaper, "#112039", 38, "#8EC9FF", HomeMode::Activity, GroupMode::Profile),
             Self::Focus => (Glass::Solid, "#131820", 100, "#91DCBA", HomeMode::Hidden, GroupMode::App),
             Self::Day => (Glass::Live, "#F3F6FC", 78, "#2856B0", HomeMode::Icon, GroupMode::Profile),
+            Self::Liquid => {
+                // The background is all there is to it: places and tiles stay as they are.
+                p.surfaces = Surfaces {
+                    all: Finish { material: Some(Glass::Clear), opacity: Some(86), ..Finish::liquid() },
+                    taskbar: Finish::liquid(),
+                    ..Default::default()
+                };
+                return p;
+            }
             Self::Classic => {
                 p.theme = Theme::Auto;
                 p.glass = Glass::Live;
@@ -67,6 +77,7 @@ impl BuiltIn {
             p.center_apps = false;
             p.tray_right = false;
             p.geometry.offset = 0;
+            p.geometry.apps_at = 50;
             p.geometry.wrap_widgets = false;
             p.geometry.anchors.clear();
         }

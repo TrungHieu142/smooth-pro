@@ -118,31 +118,48 @@ impl Frame {
     }
 }
 
+/// What the bars of a `Wave` look like, in units of the interface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bars {
+    pub count: usize,
+    pub width: f32,
+    pub gap: f32,
+    pub bottom: bool,
+    pub round: bool,
+    pub dots: bool,
+}
 /// Bars that dance to the music.
 pub struct Wave {
     pub visual: ShapeVisual,
     props: CompositionPropertySet,
     shapes: Vec<CompositionSpriteShape>,
+    names: Vec<HSTRING>,
 }
-const BAR: [&HSTRING; 5] = [h!("a"), h!("b"), h!("c"), h!("d"), h!("e")];
 
 impl Wave {
-    pub fn new(gfx: &Gfx, r: Rect, col: Color) -> Result<Wave> {
+    /// They stand in the middle of `r`, which is in pixels: `k` of them make a unit.
+    pub fn new(gfx: &Gfx, r: Rect, k: f32, look: Bars, col: Color) -> Result<Wave> {
         let c = &gfx.compositor;
+        // Whole pixels, or some bars would be wider than others.
+        let w = (look.width * k).round().max(1.0);
+        let step = ((look.width + look.gap) * k).round().max(w + 1.0);
+        let long = step * look.count as f32 - (step - w);
         let visual = c.CreateShapeVisual()?;
-        visual.SetSize(v2(r.w, r.h))?;
-        visual.SetOffset(v3(r.x, r.y))?;
+        visual.SetSize(v2(long, r.h))?;
+        visual.SetOffset(v3((r.x + (r.w - long) / 2.0).round(), r.y))?;
         let props = c.CreatePropertySet()?;
-        let step = r.w / BAR.len() as f32;
-        let w = (step * 0.62).round().max(2.0);
-        let mut shapes = vec![];
-        for (i, n) in BAR.iter().enumerate() {
-            props.InsertScalar(n, 0.0)?;
+        let (mut shapes, mut names) = (vec![], vec![]);
+        let low = if look.dots { w.min(r.h) } else { 0.0 };
+        for i in 0..look.count {
+            let n = HSTRING::from(format!("b{i}"));
+            props.InsertScalar(&n, 0.0)?;
             let geo = c.CreateRoundedRectangleGeometry()?;
-            geo.SetCornerRadius(v2(w / 2.0, w / 2.0))?;
-            let x = (i as f32 * step + (step - w) / 2.0).round();
-            let tall = format!("({w} + ({} - {w}) * p.{n})", r.h);
-            for (name, e) in [(h!("Size"), format!("Vector2({w}, {tall})")), (h!("Offset"), format!("Vector2({x}, ({} - {tall}) / 2)", r.h))] {
+            let q = if look.round { w / 2.0 } else { 0.0 };
+            geo.SetCornerRadius(v2(q, q))?;
+            let x = i as f32 * step;
+            let tall = format!("({low} + ({} - {low}) * p.{n})", r.h);
+            let top = if look.bottom { 1.0 } else { 0.5 };
+            for (name, e) in [(h!("Size"), format!("Vector2({w}, {tall})")), (h!("Offset"), format!("Vector2({x}, ({} - {tall}) * {top})", r.h))] {
                 let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
                 e.SetReferenceParameter(h!("p"), &props)?;
                 geo.StartAnimation(name, &e)?;
@@ -150,8 +167,9 @@ impl Wave {
             let s = c.CreateSpriteShapeWithGeometry(&geo)?;
             visual.Shapes()?.Append(&s)?;
             shapes.push(s);
+            names.push(n);
         }
-        let w = Wave { visual, props, shapes };
+        let w = Wave { visual, props, shapes, names };
         w.color(gfx, col)?;
         Ok(w)
     }
@@ -159,10 +177,10 @@ impl Wave {
         let b = gfx.compositor.CreateColorBrushWithColor(ui_color(col))?;
         self.shapes.iter().try_for_each(|s| s.SetFillBrush(&b))
     }
-    /// Loudness of each bar, 0–1; it is reached in `time`.
-    pub fn set(&self, levels: &[f32; 5], time: Duration) -> Result<()> {
+    /// Loudness of each bar, 0–1; it is reached in `time`. Those without one come to rest.
+    pub fn set(&self, levels: &[f32], time: Duration) -> Result<()> {
         let c = self.props.Compositor()?;
-        for (n, v) in BAR.iter().zip(levels) {
+        for (n, v) in self.names.iter().zip(levels.iter().copied().chain(std::iter::repeat(0.0))) {
             let a = c.CreateScalarKeyFrameAnimation()?;
             a.InsertKeyFrameWithEasingFunction(1.0, v.clamp(0.0, 1.0), &c.CreateLinearEasingFunction()?)?;
             a.SetDuration(span(time))?;

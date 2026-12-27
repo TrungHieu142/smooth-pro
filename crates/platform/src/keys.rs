@@ -34,6 +34,8 @@ pub enum Key {
 }
 
 pub static WIN: AtomicBool = AtomicBool::new(false);
+/// Windows opens its own Start menu and search; the other shortcuts stay ours.
+pub static WINDOWS_START: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
@@ -78,6 +80,8 @@ struct Verdict {
 }
 struct On {
     win: bool,
+    /// Win alone and Win+S are for Windows.
+    start: bool,
     alt_tab: bool,
     volume: bool,
     clips: bool,
@@ -140,7 +144,8 @@ impl Machine {
                 } else {
                     self.win = false;
                     if !self.used && (on.win || self.kept) {
-                        out.mask = true;
+                        // Seen by Windows, it opens the menu. We hear of it as well and make room.
+                        out.mask = self.kept || !on.start;
                         if !self.kept {
                             out.key = Some(Key::Win);
                         }
@@ -200,7 +205,7 @@ impl Machine {
                     0x42 if !self.shift => Some(Key::Tray),
                     0x4E if !self.shift => Some(Key::Calendar),
                     // Win+Shift+S is a screenshot and stays with Windows.
-                    0x53 | 0x51 if !self.shift => Some(Key::Search),
+                    0x53 | 0x51 if !self.shift && !on.start => Some(Key::Search),
                     _ => None,
                 };
                 if let Some(k) = k {
@@ -232,6 +237,12 @@ fn mask_key() {
 fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } } }
 }
+/// Open the Start menu of Windows, or close it.
+pub fn start_menu() {
+    unsafe {
+        SendInput(&[press(VK_LWIN, false), press(VK_LWIN, true)], size_of::<INPUT>() as i32);
+    }
+}
 /// Open the Windows notification centre from the clock's context menu.
 pub fn notifications() {
     unsafe {
@@ -256,7 +267,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
             if k.dwExtraInfo != OURS {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-                let on = On { win: WIN.load(Relaxed), alt_tab: ALT_TAB.load(Relaxed), volume: VOLUME.load(Relaxed), clips: CLIPS.load(Relaxed), switching: SWITCHING.load(Relaxed) };
+                let on = On { win: WIN.load(Relaxed), start: WINDOWS_START.load(Relaxed), alt_tab: ALT_TAB.load(Relaxed), volume: VOLUME.load(Relaxed), clips: CLIPS.load(Relaxed), switching: SWITCHING.load(Relaxed) };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
                     let v = VIRTUAL_KEY(k.vkCode as u16);
@@ -346,7 +357,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, switching: false };
+    const ALL: On = On { win: true, start: false, alt_tab: true, volume: true, clips: true, switching: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on)).collect()
     }
@@ -359,6 +370,17 @@ mod tests {
         let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (LWIN, true), (LWIN, false)]);
         assert_eq!(v[2], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
         assert!(v.iter().all(|v| !v.swallow));
+    }
+    #[test]
+    fn the_start_menu_of_windows() {
+        let on = On { start: true, ..ALL };
+        let v = run(&mut Machine::default(), &on, &[(LWIN, true), (LWIN, false)]);
+        assert_eq!(v[1], Verdict { swallow: false, mask: false, key: Some(Key::Win) });
+        // Its search too, but what is on the bar still answers, and does not open the menu afterwards.
+        assert!(run(&mut Machine::default(), &on, &[(LWIN, true), (0x53, true), (0x53, false), (LWIN, false)]).iter().all(|v| *v == Verdict::default()));
+        let v = run(&mut Machine::default(), &on, &[(LWIN, true), (0x33, true), (0x33, false), (LWIN, false)]);
+        assert_eq!(v[1].key, Some(Key::App(2, false)));
+        assert_eq!(v[3], Verdict { swallow: false, mask: true, key: None });
     }
     #[test]
     fn windows_shortcuts_stay_with_windows() {
@@ -445,7 +467,7 @@ mod tests {
     }
     #[test]
     fn everything_off_changes_nothing() {
-        let off = On { win: false, alt_tab: false, volume: false, clips: false, switching: false };
+        let off = On { win: false, start: false, alt_tab: false, volume: false, clips: false, switching: false };
         let v = run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (VK_VOLUME_UP.0, true)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
     }

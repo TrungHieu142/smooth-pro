@@ -75,7 +75,10 @@ pub fn draw(ui: &mut Ui, p: Page) {
     ui.p.fill(rect(a.x, a.y + 16.0, 1.0, a.h - 32.0), 0.0, c.line);
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
-    ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
+    // The window has its own button for that.
+    if ui.ctx.monitor != crate::overlay::DESK {
+        ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
+    }
     let e = &ui.st.editor;
     let mut action = |label: &str, kind, cmd: Command| {
         let width = ui.p.measure(label, 12.5, 600) + 26.0;
@@ -346,7 +349,7 @@ fn order_rows(l: &mut List) {
                 }
             }
             let action = tr("Move {}").replace("{}", name);
-            ui.spot(rect(row.x, row.y - 2.0, row.w - 235.0, row.h + 4.0), &action, 12.0, Act::Arrange(i)).detail = tr("Select a row to move it").into();
+            ui.spot(rect(row.x, row.y - 2.0, row.w - 273.0, row.h + 4.0), &action, 12.0, Act::Arrange(i)).detail = tr("Select a row to move it").into();
             if let Some((source, target)) = selected.filter(|(source, target)| source != target && *target == i) {
                 let before = order.iter().position(|v| *v == source) > order.iter().position(|v| *v == target);
                 let y = if before { row.y - 3.0 } else { row.bottom() + 1.0 };
@@ -392,6 +395,18 @@ fn order_rows(l: &mut List) {
                 ui.p.icon(g::PIN, toggle, 14.0, c.dim);
             }
         }
+        let link = q.cut_right(38.0).center(32.0, 32.0);
+        if let Some(&next) = order.get(index + 1).filter(|_| index + 1 < movable) {
+            let on = cfg.bar.same_group(i, next);
+            if on {
+                ui.p.fill(link, 10.0, c.accent.alpha(0.3));
+                ui.p.fill(rect(row.x + 26.0, row.bottom(), row.w - 52.0, 4.0), 0.0, c.accent.alpha(0.45));
+            }
+            let title = if on { tr("Separate from the next tile") } else { tr("Group with the next tile") };
+            let act = Act::Set(Rc::new(move |c| if on { c.bar.cut_before(next) } else { c.bar.join(i, next) }));
+            let s = ui.icon_button(link, g::LINK, &format!("{name} · {title}"), act);
+            s.tip = Some(title.into());
+        }
         let name = if i == Island::Pill && cfg.bar.home_tile.mode == HomeMode::Hidden { tr("Home (hidden)") } else { name };
         ui.text(name, q, 13.5, 400, c.text);
     }
@@ -426,6 +441,7 @@ fn rows(l: &mut List, p: Page) {
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
             l.toggle(tr("Step aside for games"), tr("Hides everything and lets go of the keyboard while a game is full screen"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
+            l.button(tr("Restart Explorer"), tr("When the taskbar or folders are stuck. Closes open folder windows"), tr("Restart"), Act::RestartExplorer);
         }
         Page::Look => {
             if appearance::rows(l) {
@@ -451,6 +467,7 @@ fn rows(l: &mut List, p: Page) {
                 let row = if cfg.tray.align_right { tr("Main group") } else { tr("Whole row") };
                 l.pick(tr("Center on"), "", picks!(cfg.bar.center_apps, bar.center_apps; row => false, tr("Start + apps") => true));
                 if cfg.bar.center_apps {
+                    l.adjust(tr("App group position"), tr("50% is the middle. Moves aside only when a side is full"), cfg.bar.geometry.apps_at.into(), Control::AppsAt, "%");
                     l.button(tr("Start + apps position"), tr("Move the app group and keep the other tiles in order"), tr("Balance sides"), Act::BalanceApps);
                 }
             }
@@ -507,6 +524,7 @@ fn rows(l: &mut List, p: Page) {
             geometry::rows(l);
             l.section(tr("Spacing and details"));
             l.pixels(tr("Space between tiles"), cfg.bar.spacing as f32, Bar::SPACING_MIN as f32, Bar::SPACING_MAX as f32, Slide::Spacing);
+            l.toggle(tr("Make room for apps"), tr("Other tiles get narrower when many apps are open"), cfg.bar.make_room, |c| c.bar.make_room ^= true);
             l.toggle(tr("Compact widgets"), tr("Shorter CPU, RAM and disk readings"), cfg.bar.compact_widgets, |c| c.bar.compact_widgets ^= true);
             if cfg.bar.shows(Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Used space")=>DiskShows::Used, tr("Activity") => DiskShows::Activity));
@@ -604,6 +622,8 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }
         Page::Search => {
+            l.toggle(tr("Windows logo"), tr("On the Start button, instead of the mark of Smooth Pro"), cfg.general.windows_logo, |c| c.general.windows_logo ^= true);
+            l.toggle(tr("Start menu of Windows"), tr("The real one, with your pinned apps and folders. Its search too"), cfg.general.windows_start, |c| c.general.windows_start ^= true);
             l.section(tr("Search"));
             l.pick(
                 tr("Search the web with"),

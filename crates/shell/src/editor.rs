@@ -32,6 +32,7 @@ pub enum Swatch {
     Alert,
     Upload,
     Download,
+    Waves,
 }
 impl Swatch {
     pub fn value(self, c: &Config, scope: Scope) -> &str {
@@ -49,6 +50,7 @@ impl Swatch {
             Self::Alert => &b.alert_color,
             Self::Upload => &c.bar.widgets.up,
             Self::Download => &c.bar.widgets.down,
+            Self::Waves => &c.bar.widgets.waves.color,
         }
     }
 
@@ -77,6 +79,7 @@ impl Swatch {
             Self::Alert => b.alert_color = parsed.unwrap_or_default(),
             Self::Upload => c.bar.widgets.up = parsed.unwrap_or_default(),
             Self::Download => c.bar.widgets.down = parsed.unwrap_or_default(),
+            Self::Waves => c.bar.widgets.waves.color = parsed.unwrap_or_default(),
         }
     }
 }
@@ -99,6 +102,7 @@ pub enum Control {
     IconGap,
     StartSize,
     Shift,
+    AppsAt,
     Width,
     Minimum(Island),
     Maximum(Island),
@@ -127,11 +131,16 @@ pub enum Control {
     Corner,
     Zone,
     AlertSeconds,
+    WaveBars,
+    WaveWidth,
+    WaveGap,
+    WaveHeight,
 }
 impl Control {
     pub fn bounds(self) -> (i32, i32) {
         match self {
             Self::Blur => (0, 24),
+            Self::AppsAt => (0, 100),
             Self::Radius => (0, 64),
             Self::Border => (0, 3),
             Self::Saturation => (0, 200),
@@ -165,6 +174,9 @@ impl Control {
             Self::TrayLimit => (0, 24),
             Self::Corner => (3, 24),
             Self::Zone => (-12, 14),
+            Self::WaveBars => (1, 20),
+            Self::WaveWidth | Self::WaveGap => (1, 8),
+            Self::WaveHeight => (8, 36),
             _ => (0, 100),
         }
     }
@@ -215,6 +227,7 @@ impl Control {
             Self::IconGap => g.icon_gap = n.unwrap_or(d.icon_gap),
             Self::StartSize => g.start_size = n.unwrap_or(d.start_size),
             Self::Shift => g.offset = value.unwrap_or_default() as i16,
+            Self::AppsAt => g.apps_at = n.unwrap_or(d.apps_at),
             Self::Width => g.width = n.unwrap_or(d.width),
             Self::Minimum(i) | Self::Maximum(i) => {
                 let map = if matches!(self, Self::Minimum(_)) { &mut g.min_width } else { &mut g.max_width };
@@ -247,6 +260,10 @@ impl Control {
             Self::VolumeStep => c.tray.volume_step = n.unwrap_or(2),
             Self::Corner => c.tray.corner = n.unwrap_or(8),
             Self::Zone => c.tray.utc_offset = value.unwrap_or_default() as i8,
+            Self::WaveBars => c.bar.widgets.waves.bars = n.unwrap_or(5),
+            Self::WaveWidth => c.bar.widgets.waves.width = n.unwrap_or(3),
+            Self::WaveGap => c.bar.widgets.waves.gap = n.unwrap_or(2),
+            Self::WaveHeight => c.bar.widgets.waves.height = n.unwrap_or(20),
         }
     }
 }
@@ -448,7 +465,7 @@ impl App {
                 }
                 let mut focus = label;
                 if page == Page::Look {
-                    let f = self.st.finish(self.st.editor.scope, monitor);
+                    let f = self.st.own_finish(self.st.editor.scope, monitor);
                     let material = self.st.material(&f);
                     if label == "Wallpaper blur" && material != smooth_core::config::Glass::Wallpaper || label == "Background opacity" && material == smooth_core::config::Glass::Solid {
                         focus = "Material";

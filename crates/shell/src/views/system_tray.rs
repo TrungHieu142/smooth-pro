@@ -89,18 +89,19 @@ fn clock(f: &mut Flow, st: &State, compact: bool) {
 
 pub(super) fn bar(f: &mut Flow, st: &State, ctx: Ctx) {
     let cfg = &st.cfg.tray;
-    let compact = ctx.w < 900.0;
+    let narrow = ctx.w < 900.0;
+    let compact = narrow || ctx.tight >= 2;
     let small = ctx.w < 660.0;
     let cell = if compact { 25.0 } else { 30.0 };
     let quick = || Act::Toggle(What::Quick(Quick::Main));
     f.gap(6.0);
     let battery = st.battery.as_ref().filter(|_| cfg.battery);
     for &item in &cfg.buttons {
-        if let Some(w) = st.weather.as_ref().filter(|_| item == StatusItem::Weather && !compact) {
+        if let Some(w) = st.weather.as_ref().filter(|_| item == StatusItem::Weather && !narrow) {
             let temp = degrees(st, w.temp);
             let width = f.sh.measure(&temp, 13.0, 600, None).0.ceil() + 35.0;
             f.add(width, |ui, r| {
-                button(ui, r, tr("Weather"), &temp, Act::Toggle(What::Weather), Menu::Bar);
+                button(ui, r, tr("Weather"), &temp, Act::Toggle(What::Weather), Menu::Tile(smooth_core::config::Island::Status));
                 let mut a = r.inset(6.0, 0.0);
                 ui.center(sky_glyph(w.sky, w.day), a.cut_left(19.0), 14.0, 400, ui.c.text);
                 ui.right(&temp, a, 13.0, 600, ui.c.text);
@@ -115,7 +116,7 @@ pub(super) fn bar(f: &mut Flow, st: &State, ctx: Ctx) {
                 if !apps.is_empty() {
                     f.add(cell, |ui, r| {
                         let names = apps.iter().map(|a| st.app_name(a)).collect::<Vec<_>>().join(", ");
-                        button(ui, r, label, &names, Act::Url(url.into()), Menu::Bar);
+                        button(ui, r, label, &names, Act::Url(url.into()), Menu::Tile(smooth_core::config::Island::Status));
                         ui.p.icon(glyph, r, 14.0, ui.c.warn);
                     });
                 }
@@ -123,14 +124,14 @@ pub(super) fn bar(f: &mut Flow, st: &State, ctx: Ctx) {
         }
         if item == StatusItem::Keyboard && cfg.touch_keyboard && !small {
             f.add(cell, |ui, r| {
-                button(ui, r, tr("Touch keyboard"), "", Act::TouchKeyboard, Menu::Bar);
+                button(ui, r, tr("Touch keyboard"), "", Act::TouchKeyboard, Menu::Tile(smooth_core::config::Island::Status));
                 ui.p.icon(g::KEYBOARD, r, 16.0, ui.c.text);
             });
         }
         if let Some(layout) = st.keyboards.selected().filter(|_| item == StatusItem::Language && cfg.language) {
             f.add(if compact { 34.0 } else { 40.0 }, |ui, r| {
                 let label = format!("{} · {}", layout.language, layout.name);
-                let s = button(ui, r, tr("Keyboard layout"), &label, Act::Toggle(What::Keyboard), Menu::Bar);
+                let s = button(ui, r, tr("Keyboard layout"), &label, Act::Toggle(What::Keyboard), Menu::Tile(smooth_core::config::Island::Status));
                 s.alt = Act::Url("ms-settings:regionlanguage".into());
                 let mut a = r.inset(1.0, 5.0);
                 let single = layout.region.is_empty() || layout.region == layout.code;
@@ -175,7 +176,7 @@ pub(super) fn bar(f: &mut Flow, st: &State, ctx: Ctx) {
         }
         if item == StatusItem::Volume && !cfg.volume && !cfg.network && battery.is_none() {
             f.add(cell, |ui, r| {
-                button(ui, r, tr("Quick settings"), "", quick(), Menu::Bar);
+                button(ui, r, tr("Quick settings"), "", quick(), Menu::Tile(smooth_core::config::Island::Status));
                 ui.p.icon(g::SETTINGS, r, 15.0, ui.c.text);
             });
         }
@@ -195,7 +196,7 @@ pub(super) fn bar(f: &mut Flow, st: &State, ctx: Ctx) {
         }
         if item == StatusItem::Desktop && cfg.show_desktop {
             f.add(6.0 + f32::from(cfg.corner), |ui, r| {
-                button(ui, r, tr("Show desktop"), "", Act::Desktop, Menu::Bar);
+                button(ui, r, tr("Show desktop"), "", Act::Desktop, Menu::Tile(smooth_core::config::Island::Status));
                 ui.p.fill(r.center(1.5, 18.0), 0.75, ui.c.faint);
             });
         }

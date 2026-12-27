@@ -25,7 +25,7 @@ pub enum Msg {
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
-    Levels([f32; os::audio::BANDS]),
+    Levels(Vec<f32>),
     Sound(os::audio::Sound),
     Net(os::net::Net),
     Screens(Vec<os::power::Screen>),
@@ -114,6 +114,9 @@ impl Loader {
             thread("pictures", move || loop {
                 let Ok(key) = rx.lock().unwrap().recv() else { return };
                 let p = crate::icons::load(&key);
+                if p.is_none() && crate::icons::may_come(&key) {
+                    icon_again(&link, key.clone());
+                }
                 link.send(Msg::Icon(key, p));
             });
         }
@@ -122,6 +125,19 @@ impl Loader {
     pub fn load(&self, key: String) {
         let _ = self.0.send(key);
     }
+}
+
+/// Just after signing in or while something is being installed Windows does not have every icon yet.
+fn icon_again(link: &Link, key: String) {
+    let link = link.clone();
+    thread("picture again", move || {
+        for s in [3, 10, 30, 60] {
+            std::thread::sleep(std::time::Duration::from_secs(s));
+            if let Some(p) = crate::icons::load(&key) {
+                return link.send(Msg::Icon(key, Some(p)));
+            }
+        }
+    });
 }
 
 pub struct Copied {

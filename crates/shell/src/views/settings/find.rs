@@ -25,6 +25,7 @@ fn results(query: &str) -> Vec<(Page, &'static str, Option<Island>)> {
         (Look, "Material", "kính live wallpaper solid"),
         (Look, "Corner radius", "bo góc độ tròn"),
         (Look, "Border opacity", "viền border nét"),
+        (Look, "iOS glass", "kính ios liquid glass trong suốt trong veo clear transparent"),
         (Look, "Shadow", "bóng đổ"),
         (Look, "Two-colour gradient", "chuyển sắc gradient"),
         (Look, "Custom accent", "màu nhấn accent"),
@@ -58,13 +59,20 @@ fn results(query: &str) -> Vec<(Page, &'static str, Option<Island>)> {
         (SystemTray, "Tray icons", "khay hệ thống icon ẩn ghim"),
         (SystemTray, "System button order", "thứ tự nút hệ thống"),
         (Home, "Show name in Home panel", "lời chào tên"),
+        (Bar, "Order from left to right", "gộp nhóm khối ô group tiles merge thứ tự"),
         (Context, "Presentation mode", "trình chiếu chia sẻ riêng tư"),
+        (Context, "Black bar under maximised windows", "nền đen phóng to toàn màn hình thanh taskbar translucenttb black fill"),
         (Context, "Screens", "màn hình monitor"),
         (Context, "Automatic appearance", "quy tắc pin thay đổi giao diện ban đêm"),
         (General, "Language", "ngôn ngữ tiếng việt"),
+        (Search, "Windows logo", "nút Start icon biểu tượng logo cửa sổ"),
+        (Search, "Start menu of Windows", "start menu gốc mặc định windows nút win nhóm thư mục ghim menu startowe"),
         (General, "Start with Windows", "khởi động cùng windows"),
         (General, "What to call you", "tên hiển thị"),
         (General, "Step aside for games", "trò chơi game fullscreen"),
+        (Bar, "App group position", "vị trí khối app ở giữa cố định căn giữa center middle position"),
+        (Bar, "Make room for apps", "thu hẹp nhường chỗ nhiều app khối narrow shrink"),
+        (General, "Restart Explorer", "reset file explorer lag treo đơ stuck frozen"),
     ] {
         add(p, name, keywords, None);
     }
@@ -74,6 +82,7 @@ fn results(query: &str) -> Vec<(Page, &'static str, Option<Island>)> {
             Island::Network => "network tốc độ mạng upload download mbps",
             Island::Cpu => "cpu bộ xử lý đồ thị",
             Island::Memory => "ram bộ nhớ đồ thị",
+            Island::Media => "nhạc sóng nhạc cột nhảy màu sóng music waves visualizer equalizer fluentflyout",
             Island::Ai => "codex claude ai reset hạn mức",
             _ => island_name(i),
         };

@@ -1,27 +1,66 @@
 //! Where the islands of one screen go.
 use crate::state::State;
-use crate::ui::Ctx;
+use crate::ui::{Ctx, TIGHTEST};
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Alignment, Edge, Island, Priority, Vertical};
-use smooth_core::layout::{align, fit_apps, grow, pin_system, row, Item, Placed};
+use smooth_core::layout::{align, fit_apps, grow, grow_spread, near, pin_system, pushed, row, spread, spread_around, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
 pub const MARGIN: f32 = 8.0;
-/// The strip kept free for the bar.
+/// How far full sides may push the apps from their place, as a part of the screen.
+const FAR: f32 = 0.08;
+/// How close the outermost tiles may come to the sides. On a black strip they have no outline that would touch them.
+pub fn side(st: &State, monitor: isize) -> f32 {
+    if st.spreads(monitor) {
+        0.0
+    } else {
+        MARGIN
+    }
+}
+/// The strip the bar takes up.
 pub fn strip(st: &State, ctx: Ctx) -> f32 {
-    let second = if ctx.wrapped == 0 { 0.0 } else { st.cfg.bar.height() + st.gap(ctx.monitor) };
-    st.cfg.bar.home_height() + st.margin(ctx.monitor) + 4.0 + second
+    st.home_height(ctx.monitor) + st.below(ctx.monitor) + over(st, ctx.monitor) + second(st, ctx)
+}
+/// The strip maximised windows leave to the bar. Where it turns black above them, that is the low one from the start:
+/// otherwise a window would end at the high bar first and be resized again a moment later.
+pub fn reserved(st: &State, ctx: Ctx) -> f32 {
+    if st.cfg.context.fills(&st.cfg.bar) {
+        st.low_home_height() + second(st, ctx)
+    } else {
+        strip(st, ctx)
+    }
+}
+fn second(st: &State, ctx: Ctx) -> f32 {
+    if ctx.wrapped == 0 {
+        0.0
+    } else {
+        st.cfg.bar.height() + st.gap(ctx.monitor)
+    }
+}
+/// Part of the strip: the air between the bar and the windows above it.
+fn over(st: &State, monitor: isize) -> f32 {
+    if st.fills(monitor) {
+        0.0
+    } else {
+        4.0
+    }
 }
 
 /// A detached alert uses its own height without changing the bar under it.
-fn first_row_height(st: &State) -> f32 {
+fn first_row_height(st: &State, monitor: isize) -> f32 {
     if st.home_in_row() {
-        bar::pill_height(st)
+        bar::pill_height(st, monitor)
     } else {
-        st.cfg.bar.home_height()
+        st.home_height(monitor)
     }
+}
+
+/// Where the middle of the apps goes when they are what the row is centred on.
+fn apps_at(st: &State, width: f32) -> Option<f32> {
+    let bar = &st.cfg.bar;
+    bar.center_apps.then(|| width * bar.geometry.apps_at as f32 / 100.0)
 }
 
 /// Use excess space between anchored groups. When the row fills up it naturally
@@ -45,7 +84,7 @@ fn position(st: &State, monitor: isize, placed: &mut [Placed<Island>], width: f3
         }
     };
     if g.anchors.is_empty() {
-        align(row, width, gap, margin, alignment, bar.center_apps, false);
+        align(row, width, gap, margin, alignment, apps_at(st, width), false);
         if let (Some(first), Some(last)) = (row.first(), row.last()) {
             let x = (first.x + g.offset as f32).min(first.x + right - (last.x + last.w)).max(left);
             move_group(row, x);
@@ -66,11 +105,31 @@ fn position(st: &State, monitor: isize, placed: &mut [Placed<Island>], width: f3
     }
     if let (Some(first), Some(last)) = (middle.first(), middle.last()) {
         let end = last.x + last.w;
-        let center = middle.iter().find(|p| bar.center_apps && p.kind == Island::Apps).map_or((first.x + end) / 2.0, |p| p.x + p.w / 2.0);
-        let delta = (width / 2.0 - center + g.offset as f32).min(right - end).max(left - first.x);
+        let apps = apps_at(st, width).and_then(|at| Some((at, middle.iter().find(|p| p.kind == Island::Apps)?)));
+        let shift = apps.map_or(width / 2.0 - (first.x + end) / 2.0, |(at, p)| at - (p.x + p.w / 2.0));
+        let delta = (shift + g.offset as f32).min(right - end).max(left - first.x);
         let x = first.x + delta;
         move_group(middle, x);
     }
+}
+
+/// The tile that stands for a group: where the apps go matters most.
+fn lead(mut group: impl Iterator<Item = Island>) -> Island {
+    let first = group.next().unwrap_or(Island::Apps);
+    if group.any(|i| i == Island::Apps) {
+        Island::Apps
+    } else {
+        first
+    }
+}
+/// The backgrounds that several tiles share.
+pub fn blocks(st: &State, places: &[(Island, Rect)]) -> Vec<(Vec<Island>, Rect)> {
+    if st.cfg.bar.geometry.shape != smooth_core::config::BarShape::Islands {
+        return vec![];
+    }
+    let mut v = smooth_core::layout::blocks(places.iter().copied(), |a, b| st.cfg.bar.same_group(a, b));
+    v.retain(|b| b.0.len() > 1);
+    v
 }
 
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
@@ -94,12 +153,17 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         order.retain(|i| *i != Island::Pill);
     }
     let g = &bar.geometry;
+    // A pinned tray is no part of a group with other tiles.
+    let same = |a: Island, b: Island| bar.same_group(a, b) && (!pinned || a.system() == b.system());
     if !g.anchors.is_empty() {
+        let row = order.clone();
+        // One side for all of a group.
+        let lead = |i: Island| lead(row.iter().copied().filter(|&o| o == i || same(o, i)));
         order.sort_by_key(|i| {
             if pinned && i.system() {
                 3
             } else {
-                match g.anchors.get(i).copied().unwrap_or(alignment) {
+                match g.anchors.get(&lead(*i)).copied().unwrap_or(alignment) {
                     Alignment::Left => 0,
                     Alignment::Center => 1,
                     Alignment::Right => 2,
@@ -108,7 +172,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         });
     }
     let gap = st.gap(ctx.monitor);
-    let home = bar.home_height();
+    let home = st.home_height(ctx.monitor);
     let limit = (ctx.w * g.width as f32 / 100.0).max(540.0).min(ctx.w);
     let margin = MARGIN + (ctx.w - limit) / 2.0;
     let priority = |i: &Island| g.priority.get(i).copied().unwrap_or_default();
@@ -118,24 +182,61 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     for &i in order.iter().filter(|i| !i.fixed() && !i.system() && priority(i) == Priority::Overflow) {
         ctx.extra |= 1 << i as u32;
     }
-    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
-    // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
-    items.retain(|i| i.kind.fixed() || i.kind.system() || priority(&i.kind) != Priority::Overflow);
-    for i in items.iter_mut().filter(|i| !i.kind.fixed() && !i.kind.system()) {
-        let min = g.min_width.get(&i.kind).copied().unwrap_or(0) as f32;
-        let max = g.max_width.get(&i.kind).copied().filter(|&w| w > 0).map_or(f32::INFINITY, |n| n.max(34) as f32);
-        i.w = i.w.max(min).min(max);
-    }
+    let sized = |ctx: Ctx| {
+        let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, ctx, *i).0 } }).collect();
+        // Keep the user's position in the order even when all favourite apps are closed.
+        items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+        items.retain(|i| i.kind.fixed() || i.kind.system() || priority(&i.kind) != Priority::Overflow);
+        for i in items.iter_mut().filter(|i| !i.kind.fixed() && !i.kind.system()) {
+            let min = g.min_width.get(&i.kind).copied().unwrap_or(0) as f32;
+            let max = g.max_width.get(&i.kind).copied().filter(|&w| w > 0).map_or(f32::INFINITY, |n| n.max(34) as f32);
+            i.w = i.w.max(min).min(max);
+        }
+        items
+    };
+    ctx.tight = 0;
+    let mut items = sized(*ctx);
+    // There is no gap within a group.
+    let seams = |items: &[Item<Island>]| items.windows(2).filter(|p| same(p[0].kind, p[1].kind)).count() as f32;
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
+    let required = |items: &[Item<Island>], slots: usize| items.iter().map(|i| i.w + gap).sum::<f32>() - gap * (1.0 + seams(items)) + bar.app_pad() + slots as f32 * bar.app_slot();
+    // The others get narrower step by step while the apps, with some air on both sides, do not fit.
+    // A second line leaves them their width.
+    if bar.make_room && !g.wrap_widgets {
+        while ctx.tight < TIGHTEST && required(&items, n + usize::from(ctx.extra != 0) + 2) > ctx.w - 2.0 * margin {
+            ctx.tight += 1;
+            items = sized(*ctx);
+        }
+    }
+    // What each side of the apps needs, the margin included.
+    let sides = |items: &[Item<Island>]| {
+        let at = items.iter().position(|i| i.kind == Island::Apps)?;
+        let need = |part: &[Item<Island>], pairs: &[Item<Island>]| margin + part.iter().map(|i| i.w + gap).sum::<f32>() - gap * seams(pairs);
+        Some((need(&items[..at], &items[..=at]), need(&items[at + 1..], &items[at..])))
+    };
+    let hold = apps_at(st, ctx.w).filter(|_| alignment == Alignment::Center).map(|at| at + g.offset as f32);
+    // The others also get narrower before they push the apps from their place.
+    if let Some(at) = hold.filter(|_| bar.make_room && !g.wrap_widgets) {
+        let w = bar.app_pad() + (n + usize::from(ctx.extra != 0)) as f32 * bar.app_slot();
+        let push = |items: &[Item<Island>]| sides(items).map_or(0.0, |(l, r)| pushed(w, at, ctx.w, l, r));
+        let mut best = push(&items);
+        for tight in ctx.tight + 1..=TIGHTEST {
+            if best < 1.0 {
+                break;
+            }
+            let next = sized(Ctx { tight, ..*ctx });
+            if push(&next) < best - 1.0 {
+                (best, ctx.tight, items) = (push(&next), tight, next);
+            }
+        }
+    }
     ctx.wrapped = 0;
     let mut second = Vec::new();
     if g.wrap_widgets && g.shape == smooth_core::config::BarShape::Islands {
         let available = ctx.w - 2.0 * margin;
         let slots = n + usize::from(ctx.extra != 0);
-        let required = items.iter().map(|i| i.w + gap).sum::<f32>() - gap + bar.app_pad() + slots as f32 * bar.app_slot();
-        if required > available && ctx.h > 3.0 * home + gap + st.margin(ctx.monitor) {
+        if required(&items, slots) > available && ctx.h > 3.0 * home + gap + st.below(ctx.monitor) {
             let mut remaining = available;
             items.retain(|item| {
                 if item.kind.fixed() || item.kind.system() || item.w > remaining {
@@ -149,8 +250,15 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
     }
     loop {
-        let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + gap).sum();
-        let (least, room) = (bar.app_pad(), ctx.w - margin * 2.0 - others);
+        let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + gap).sum::<f32>() - gap * seams(&items);
+        let (least, mut room) = (bar.app_pad(), ctx.w - margin * 2.0 - others);
+        // When even that is not enough some apps go to "More", unless their place is so far out that they would nearly all go.
+        if let Some((at, (l, r))) = hold.zip(sides(&items)) {
+            let close = near(at, ctx.w * FAR, ctx.w, l, r);
+            if close > room * 0.6 {
+                room = room.min(close);
+            }
+        }
         ctx.apps = if ctx.extra == 0 { fit_apps(n, bar.app_slot(), least, room) } else { n.min(((room - least) / bar.app_slot()).floor().max(1.0) as usize - 1) };
         if ctx.apps >= n.min(4) && room >= least + if n > 0 || ctx.extra != 0 { bar.app_slot() } else { 0.0 } {
             break;
@@ -170,7 +278,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     }
     // A long notification can still be wider than the remaining space on high-DPI screens.
     let rest: f32 = items.iter().filter(|i| i.kind != Island::Pill).map(|i| i.w).sum();
-    let gaps = items.len().saturating_sub(1).max(1) as f32;
+    let gaps = (items.len().saturating_sub(1) as f32 - seams(&items)).max(1.0);
     // On a very narrow screen reduce spacing only after all optional widgets have given way.
     let room = ctx.w - 2.0 * margin - rest;
     let minimum = if st.home_in_row() { home } else { 0.0 };
@@ -179,8 +287,24 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     if let Some(pill) = items.iter_mut().find(|i| i.kind == Island::Pill) {
         pill.w = pill.w.min(available.floor().max(home));
     }
-    let mut placed = row(&items, ctx.w, gap);
-    position(st, ctx.monitor, &mut placed, ctx.w, gap, margin);
+    let mut units: Vec<Vec<Item<Island>>> = vec![];
+    for i in items {
+        match units.last_mut() {
+            Some(u) if same(u[0].kind, i.kind) => u.push(i),
+            _ => units.push(vec![i]),
+        }
+    }
+    let whole: Vec<_> = units.iter().map(|u| Item { kind: lead(u.iter().map(|i| i.kind)), w: u.iter().map(|i| i.w).sum() }).collect();
+    let mut placed = row(&whole, ctx.w, gap);
+    let spreads = st.spreads(ctx.monitor);
+    if spreads {
+        match apps_at(st, ctx.w).filter(|_| alignment == Alignment::Center) {
+            Some(at) => spread_around(&mut placed, Island::Apps, at + g.offset as f32, ctx.w, gap, side(st, ctx.monitor)),
+            None => spread(&mut placed, ctx.w, side(st, ctx.monitor)),
+        }
+    } else {
+        position(st, ctx.monitor, &mut placed, ctx.w, gap, margin);
+    }
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
         let at = order.iter().position(|o| *o == i).unwrap_or(mid);
@@ -190,37 +314,46 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             Ordering::Equal => 0.5,
             Ordering::Greater => 0.0,
         };
-        placed = grow(&placed, i, s.0, hold, ctx.w, gap, MARGIN);
-        if pinned && i == Island::Status {
-            align(&mut placed, ctx.w, gap, MARGIN, alignment, bar.center_apps, true);
+        placed = if spreads { grow_spread(&placed, i, s.0, hold, ctx.w, gap, side(st, ctx.monitor)) } else { grow(&placed, i, s.0, hold, ctx.w, gap, MARGIN) };
+        if spreads {
+            // The system group is at the edge already.
+        } else if pinned && i == Island::Status {
+            align(&mut placed, ctx.w, gap, MARGIN, alignment, apps_at(st, ctx.w), true);
         } else if pinned {
             pin_system(&mut placed, ctx.w, gap, MARGIN);
         }
     }
     let bottom = st.edge(ctx.monitor) == Edge::Bottom;
-    let side = st.margin(ctx.monitor);
-    let line = if bottom { ctx.h - side - home / 2.0 } else { side + home / 2.0 };
+    let below = st.below(ctx.monitor);
+    let line = if bottom { ctx.h - below - home / 2.0 } else { below + home / 2.0 };
     let place = |p: Placed<Island>| {
         let rest = if p.kind == Island::Pill { home } else { bar.height() };
+        // Next to the taller Home tile on the same background only the middle looks right.
+        let beside_home = units.iter().any(|u| u.len() > 1 && [p.kind, Island::Pill].iter().all(|k| u.iter().any(|i| i.kind == *k)));
         let line = line
             + match g.vertical {
+                _ if beside_home => 0.0,
                 Vertical::Center => 0.0,
                 Vertical::Top => (rest - home) / 2.0,
                 Vertical::Bottom => (home - rest) / 2.0,
             };
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
-            _ if p.kind == Island::Pill => bar::pill_height(st),
+            _ if p.kind == Island::Pill => bar::pill_height(st, ctx.monitor),
             _ => bar.height(),
         };
         // Panels grow away from the edge.
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
     };
-    let mut output: Vec<_> = placed.into_iter().map(place).collect();
+    let members = |p: Placed<Island>| match units.iter().find(|u| u.len() > 1 && u.iter().any(|i| i.kind == p.kind)) {
+        None => vec![p],
+        Some(u) => u.iter().scan(p.x, |x, i| Some(Placed { kind: i.kind, x: std::mem::replace(x, *x + i.w), w: i.w })).collect(),
+    };
+    let mut output: Vec<_> = placed.into_iter().flat_map(members).map(place).collect();
     if !second.is_empty() {
         let mut second = row(&second, ctx.w, st.gap(ctx.monitor));
         position(st, ctx.monitor, &mut second, ctx.w, st.gap(ctx.monitor), margin);
-        let offset = side + first_row_height(st) + st.gap(ctx.monitor);
+        let offset = below + first_row_height(st, ctx.monitor) + st.gap(ctx.monitor);
         let height = bar.height();
         let y = if bottom { ctx.h - offset - height } else { offset };
         output.extend(second.into_iter().map(|p| (p.kind, rect(p.x, y, p.w, height))));
@@ -234,15 +367,17 @@ pub fn rail(st: &State, ctx: Ctx, places: &[(Island, Rect)]) -> (Rect, Vec<f32>)
     let last = places.last().unwrap().1;
     let (x, w) = if g.stretch { (0.0, ctx.w) } else { (first.x, last.right() - first.x) };
     let h = st.cfg.bar.height();
-    let y = if st.edge(ctx.monitor) == Edge::Top { st.margin(ctx.monitor) } else { ctx.h - st.margin(ctx.monitor) - h };
-    let lines = if g.shape == smooth_core::config::BarShape::Divided { places.windows(2).map(|p| (p[0].1.right() + p[1].1.x) / 2.0).collect() } else { vec![] };
+    let y = if st.edge(ctx.monitor) == Edge::Top { st.below(ctx.monitor) } else { ctx.h - st.below(ctx.monitor) - h };
+    // None within a group.
+    let apart = places.windows(2).filter(|p| p[1].1.x - p[0].1.right() > 0.5);
+    let lines = if g.shape == smooth_core::config::BarShape::Divided { apart.map(|p| (p[0].1.right() + p[1].1.x) / 2.0).collect() } else { vec![] };
     (rect(x, y, w, h), lines)
 }
 
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if st.zoom_on() { 16.0 } else { 10.0 };
-    let inset = strip(st, ctx) - 4.0 + (first_row_height(st) - st.cfg.bar.home_height()) + gap;
+    let inset = strip(st, ctx) - over(st, ctx.monitor) + (first_row_height(st, ctx.monitor) - st.home_height(ctx.monitor)) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
@@ -278,7 +413,7 @@ mod tests {
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: smooth_core::config::Lang::En, accent: None };
-        (Ctx { wrapped: 0, extra: 0, apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
+        (Ctx { wrapped: 0, tight: 0, extra: 0, apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
@@ -361,6 +496,31 @@ mod tests {
             assert_eq!(strip(&st, ctx), total);
             assert_eq!(ctx.apps, 15);
         }
+    }
+
+    #[test]
+    fn the_other_tiles_make_room_for_many_apps_step_by_step() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1536.0, 864.0);
+        st.cfg.bar.order = vec![Island::Memory, Island::Pill, Island::Apps, Island::Tray, Island::Status];
+        st.cfg.bar.home_tile.mode = smooth_core::config::HomeMode::Greeting;
+        let mut look = |n: usize, on: bool| {
+            st.cfg.bar.make_room = on;
+            st.tasks = (0..n).map(|i| smooth_core::tasks::Task { id: i.to_string(), windows: vec![i as isize], pinned: false }).collect();
+            let row = islands(&st, &sh, &mut ctx, None);
+            assert!(row[0].1.x >= 0.0 && row.last().unwrap().1.right() <= ctx.w && row.windows(2).all(|p| p[0].1.right() <= p[1].1.x + 0.001), "{row:?}");
+            let others: f32 = row.iter().filter(|(i, _)| *i != Island::Apps).map(|r| r.1.w).sum();
+            (ctx.tight, others, ctx.apps, row.len())
+        };
+        let few = look(5, true);
+        assert_eq!(few.0, 0, "nothing changes while there is room");
+        let list: Vec<_> = (5..40).map(|n| look(n, true)).collect();
+        assert!(list.windows(2).all(|p| p[0].0 <= p[1].0), "{list:?}");
+        assert!(list.iter().any(|l| l.0 == 1 || l.0 == 2) && list.last().unwrap().0 == TIGHTEST, "{list:?}");
+        assert!(list.last().unwrap().1 < few.1 * 0.8, "{list:?}");
+        let (with, without) = (look(39, true), look(39, false));
+        assert!(with.2 > without.2 && without.0 == 0, "{with:?} {without:?}");
+        assert_eq!(look(5, true), few, "and back again");
     }
 
     #[test]
@@ -548,6 +708,155 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn the_apps_stand_still_when_the_sides_change() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1536.0, 864.0);
+        st.cfg.bar.order = vec![Island::Disk, Island::Memory, Island::Pill, Island::Apps, Island::Tray, Island::Status];
+        (st.cfg.bar.center_apps, st.cfg.context.spread) = (true, true);
+        st.tasks = (0..8).map(|i| smooth_core::tasks::Task { id: i.to_string(), windows: vec![i], pinned: false }).collect();
+        for at in [50, 45, 60] {
+            st.cfg.bar.geometry.apps_at = at;
+            for filled in [false, true] {
+                st.filled.clear();
+                if filled {
+                    st.filled.insert(ctx.monitor);
+                }
+                for hidden in [vec![], vec![Island::Memory], vec![Island::Memory, Island::Disk]] {
+                    st.cfg.bar.hidden_widgets = hidden;
+                    let v = islands(&st, &sh, &mut ctx, None);
+                    let x = v.iter().find(|(i, _)| *i == Island::Apps).unwrap().1.cx();
+                    assert!((x - 1536.0 * at as f32 / 100.0).abs() <= 1.0, "{at} {filled} {x} {v:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn full_sides_push_the_apps_only_a_little() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1536.0, 864.0);
+        st.cfg.bar.order = vec![Island::Disk, Island::Network, Island::Cpu, Island::Memory, Island::Pill, Island::Apps, Island::Tray, Island::Status];
+        (st.cfg.bar.center_apps, st.cfg.context.spread) = (true, true);
+        for filled in [false, true] {
+            if filled {
+                st.filled.insert(ctx.monitor);
+            }
+            let mut far = vec![];
+            for n in 1..36 {
+                st.tasks = (0..n).map(|i| smooth_core::tasks::Task { id: i.to_string(), windows: vec![i], pinned: false }).collect();
+                let v = islands(&st, &sh, &mut ctx, None);
+                assert!(v.windows(2).all(|p| p[0].1.right() <= p[1].1.x + 0.01) && v[0].1.x >= 0.0 && v.last().unwrap().1.right() <= 1536.01, "{n} {v:?}");
+                let off = (v.iter().find(|(i, _)| *i == Island::Apps).unwrap().1.cx() - 768.0).abs();
+                assert!(off <= 1536.0 * FAR + 1.0, "{n} {off} {v:?}");
+                assert!(off < 1.0 || ctx.tight > 0, "the sides give way first: {n} {off}");
+                far.push(off);
+            }
+            assert!(far[..5].iter().all(|o| *o <= 1.0), "{far:?}");
+        }
+    }
+
+    #[test]
+    fn a_group_is_one_tile_in_every_layout() {
+        use smooth_core::config::Alignment;
+        let sh = shared();
+        for w in [2560.0, 1920.0, 1366.0, 1080.0] {
+            let cases = [(false, Alignment::Center, Vertical::Center, false), (true, Alignment::Left, Vertical::Bottom, false), (false, Alignment::Right, Vertical::Bottom, true)];
+            for (pinned, alignment, vertical, filled) in cases {
+                let (mut ctx, mut st) = screen(w, 1080.0);
+                st.cfg.bar.order = vec![Island::Disk, Island::Pill, Island::Memory, Island::Apps, Island::Tray, Island::Status];
+                (st.cfg.tray.align_right, st.cfg.bar.alignment, st.cfg.bar.geometry.vertical) = (pinned, alignment, vertical);
+                if filled {
+                    st.filled.insert(ctx.monitor);
+                }
+                let gap = st.cfg.bar.spacing as f32;
+                assert!(blocks(&st, &islands(&st, &sh, &mut ctx, None)).is_empty());
+                st.cfg.bar.join(Island::Disk, Island::Pill);
+                for anchored in [false, true] {
+                    if anchored {
+                        st.cfg.bar.geometry.anchors.insert(Island::Disk, Alignment::Left);
+                    }
+                    let v = islands(&st, &sh, &mut ctx, None);
+                    let b = blocks(&st, &v);
+                    assert_eq!(b.len(), 1, "{w} {v:?}");
+                    let (members, r) = &b[0];
+                    assert_eq!(members[..], [Island::Disk, Island::Pill]);
+                    assert_eq!((v[0].1.right(), v[0].1.x, v[1].1.right()), (v[1].1.x, r.x, r.right()));
+                    assert!((v[0].1.cy() - v[1].1.cy()).abs() < 0.01 && r.h == v[1].1.h, "{w} {v:?}");
+                    assert!(v[2].1.x >= r.right() + gap - 0.01 && v[0].1.x >= side(&st, ctx.monitor) && v.last().unwrap().1.right() <= w + 0.1, "{w} {v:?}");
+                }
+                st.cfg.bar.leave(Island::Pill);
+                assert!(blocks(&st, &islands(&st, &sh, &mut ctx, None)).is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn the_tray_and_the_clock_make_one_tile() {
+        let sh = shared();
+        for (pinned, filled) in [(false, false), (true, false), (false, true), (true, true)] {
+            let (mut ctx, mut st) = screen(1920.0, 1080.0);
+            st.cfg.tray.align_right = pinned;
+            let mut icon = smooth_platform::tray::Icon::default();
+            icon.pin_key = "app:chat:1".into();
+            icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+            st.tray.push(icon);
+            if filled {
+                st.filled.insert(ctx.monitor);
+            }
+            st.cfg.bar.join(Island::Tray, Island::Status);
+            let v = islands(&st, &sh, &mut ctx, None);
+            let b = blocks(&st, &v);
+            assert_eq!((b.len(), &b[0].0[..]), (1, &[Island::Tray, Island::Status][..]), "{v:?}");
+            let n = v.len();
+            assert_eq!(v[n - 2].1.right(), v[n - 1].1.x);
+            assert!(v[n - 3].1.right() + st.cfg.bar.spacing as f32 <= b[0].1.x + 0.01, "{v:?}");
+            if pinned || filled {
+                assert!((b[0].1.right() - (1920.0 - side(&st, ctx.monitor))).abs() < 0.1, "{v:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_black_strip_spreads_its_tiles_and_keeps_all_of_them() {
+        let sh = shared();
+        for w in [2560.0, 1920.0, 1536.0, 1366.0, 1080.0, 800.0] {
+            for (pinned, width) in [(false, 100), (true, 100), (false, 60)] {
+                let (mut ctx, mut st) = screen(w, 1080.0);
+                st.cfg.bar.order = vec![Island::Memory, Island::Pill, Island::Apps, Island::Tray, Island::Status];
+                (st.cfg.tray.align_right, st.cfg.bar.geometry.width) = (pinned, width);
+                let gap = st.cfg.bar.spacing as f32;
+                let sizes = |v: &[(Island, Rect)]| v.iter().map(|(i, r)| (*i, r.w)).collect::<Vec<_>>();
+                let before = islands(&st, &sh, &mut ctx, None);
+                let (tall, kept) = (strip(&st, ctx), reserved(&st, ctx));
+                st.filled.insert(ctx.monitor);
+                let v = islands(&st, &sh, &mut ctx, None);
+                let low = strip(&st, ctx);
+                assert_eq!((tall, low), (58.0, 44.0), "windows get the air around the tiles");
+                assert_eq!((kept, reserved(&st, ctx)), (low, low), "a window is not resized once more when the bar follows it");
+                st.cfg.context.fill = false;
+                st.filled.clear();
+                assert_eq!(reserved(&st, ctx), tall);
+                st.cfg.context.fill = true;
+                st.filled.insert(ctx.monitor);
+                assert!(v.iter().all(|(_, r)| r.y >= ctx.h - low && r.bottom() <= ctx.h && r.cy() == ctx.h - low / 2.0), "{v:?}");
+                assert_eq!(sizes(&before), sizes(&v), "only the places change");
+                assert!(v[0].1.x == 0.0 && (v.last().unwrap().1.right() - w).abs() < 0.1, "{w} {v:?}");
+                let first = v[1].1.x - v[0].1.right();
+                assert!(first >= gap - 0.01 && v.windows(2).all(|p| (p[1].1.x - p[0].1.right() - first).abs() < 0.1), "{w} {v:?}");
+                for grown in [(Island::Pill, (456.0, 700.0)), (Island::Status, (384.0, 500.0))] {
+                    let v = islands(&st, &sh, &mut ctx, Some(grown));
+                    assert!(v.iter().all(|(_, r)| r.x >= 0.0 && r.right() <= w + 0.1) && v.windows(2).all(|p| p[0].1.right() <= p[1].1.x + 0.01), "{w} {v:?}");
+                }
+                st.cfg.context.spread = false;
+                let places = |v: &[(Island, Rect)]| v.iter().map(|(i, r)| (*i, r.x, r.w)).collect::<Vec<_>>();
+                assert_eq!(places(&islands(&st, &sh, &mut ctx, None)), places(&before));
+                st.filled.clear();
+                assert_eq!(islands(&st, &sh, &mut ctx, None), before);
             }
         }
     }

@@ -22,7 +22,7 @@ pub(super) fn bar(f: &mut Flow, st: &State, ctx: Ctx) {
         let s = ui.spot(r.center(32.0, 32.0), title, 12.0, Act::Toggle(What::Overflow));
         s.tip = Some(title.into());
         s.detail = icons.overflow.len().to_string();
-        s.alt = Act::Open(What::Settings(Page::SystemTray));
+        s.alt = Act::Open(What::Menu(Menu::Tile(smooth_core::config::Island::Tray)));
         ui.out.sprites.push(Sprite { key: "overflow".into(), r: r.center(18.0, 18.0), draw: Drawn::Chevron(st.edge(ctx.monitor) == Edge::Bottom), magnify: false });
     };
     if arrow && !st.cfg.tray.arrow_last {

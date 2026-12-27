@@ -142,7 +142,8 @@ pub enum Drawn {
     Dot(Color),
     Chevron(bool),
     /// The mark of Start.
-    Mark,
+    /// The Start button, with the logo of Windows or the app's own mark.
+    Mark(bool),
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -153,7 +154,7 @@ impl PartialEq for Drawn {
             (Drawn::Folder(a), Drawn::Folder(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| Rc::ptr_eq(x, y)),
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Chevron(a), Drawn::Chevron(b)) => a == b,
-            (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Mark(a), Drawn::Mark(b)) => a == b,
             _ => false,
         }
     }
@@ -169,7 +170,7 @@ pub struct Out {
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
-    pub wave: Option<(Rect, Color)>,
+    pub wave: Option<(Rect, Color, smooth_compose::parts::Bars)>,
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
@@ -190,6 +191,8 @@ pub struct Ui<'a, 'p> {
 pub struct Ctx {
     /// Visible widgets on the second line of a narrow taskbar.
     pub wrapped: u32,
+    /// How far the other tiles make room for the apps, from 0, not at all, to `TIGHTEST`.
+    pub tight: u8,
     /// Bit set for widgets sent to the overflow on this screen.
     pub extra: u32,
     /// How many app buttons fit in the bar.
@@ -199,7 +202,14 @@ pub struct Ctx {
     pub h: f32,
 }
 
+/// Only pictures are left on the tiles.
+pub const TIGHTEST: u8 = 3;
+
 impl Ctx {
+    /// How wide words may be that are `most` wide where there is room.
+    pub fn words(self, most: f32) -> f32 {
+        [most, most.min(120.0), most.min(70.0), 0.0][self.tight.min(TIGHTEST) as usize]
+    }
     pub fn second_row(self, item: smooth_core::config::Island) -> bool {
         self.wrapped & (1 << item as u32) != 0
     }
@@ -432,13 +442,27 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Chevron(up) => p.icon(if *up { g::UP } else { g::DOWN }, r, 12.0, c.text),
         // Four drops around a point.
-        Drawn::Mark => {
+        Drawn::Mark(true) => windows_logo(p, r),
+        Drawn::Mark(false) => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
                 let s = r.h * 0.285;
                 let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
                 p.fill(q, s * 0.38, if dx * dy > 0.0 { c.accent } else { c.accent.mix(c.text, 0.55) });
             }
         }
+    }
+}
+
+/// Four panes, lighter towards the top left.
+fn windows_logo(p: &Painter, r: Rect) {
+    use smooth_core::color::rgb;
+    let gap = (r.h * 0.05).max(1.0);
+    let s = (r.h * 0.82 - gap) / 2.0;
+    let light = [rgb(0x7ADFFF), rgb(0x45BDF5), rgb(0x2EA6EE), rgb(0x0A78D6)];
+    for i in 0..4 {
+        let (x, y) = (i % 2, i / 2);
+        let q = rect(r.cx() - s - gap / 2.0 + x as f32 * (s + gap), r.cy() - s - gap / 2.0 + y as f32 * (s + gap), s, s);
+        p.fill_gradient(q, s * 0.1, &[(0.0, light[x + y]), (1.0, light[x + y + 1])], false);
     }
 }
 

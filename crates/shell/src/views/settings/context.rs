@@ -21,6 +21,9 @@ pub(super) fn rows(l: &mut List) {
         if r.maximized && !st.maximized.is_empty() {
             l.note(&format!("{} · {}", tr("Active rule"), tr("Maximized window")));
         }
+        if !st.filled.is_empty() {
+            l.note(&format!("{} · {}", tr("Active rule"), tr("Black bar under maximised windows")));
+        }
         if st.on_battery() && (r.battery_wallpaper || r.battery_calm) {
             l.note(&format!("{} · {}", tr("Active rule"), tr("On battery")));
         }
@@ -61,6 +64,10 @@ pub(super) fn rows(l: &mut List) {
                 }
             }
         }
+    }
+    l.toggle(tr("Black bar under maximised windows"), tr("Hides the wallpaper around the tiles until no window is maximised"), r.fill, |c| c.context.fill ^= true);
+    if r.fill {
+        l.toggle(tr("Spread the tiles to both edges"), tr("With even gaps, while the bar is black"), r.spread, |c| c.context.spread ^= true);
     }
     l.toggle(tr("Maximized window"), tr("Wait 350 ms before changing opacity"), r.maximized, |c| c.context.maximized ^= true);
     if r.maximized {
@@ -170,7 +177,7 @@ fn screens(l: &mut List) {
     );
     l.adjust(tr("Edge margin"), "", st.margin(id) as i32, Control::ScreenMargin(id), " px");
     l.adjust(tr("Space between tiles"), "", st.gap(id) as i32, Control::ScreenGap(id), " px");
-    let f = st.finish(smooth_core::appearance::Scope::Taskbar, id);
+    let f = st.own_finish(smooth_core::appearance::Scope::Taskbar, id);
     l.adjust(tr("Background opacity"), "", f.opacity.unwrap_or((st.cfg.look.tint * 100.0) as u8).into(), Control::ScreenOpacity(id), "%");
     l.field(tr("Background colour"), tr("Clear HEX to inherit the Taskbar colour"), Field::DisplayColor(id), cfg.finish.color.as_deref().unwrap_or_else(|| tr("Auto")));
     if !st.editor.message.is_empty() {
@@ -183,6 +190,7 @@ fn screens(l: &mut List) {
         &[
             (tr("Auto"), cfg.finish.material.is_none(), material(None)),
             (tr("Live"), cfg.finish.material == Some(Glass::Live), material(Some(Glass::Live))),
+            (tr("See-through"), cfg.finish.material == Some(Glass::Clear), material(Some(Glass::Clear))),
             (tr("Wallpaper"), cfg.finish.material == Some(Glass::Wallpaper), material(Some(Glass::Wallpaper))),
             (tr("Solid"), cfg.finish.material == Some(Glass::Solid), material(Some(Glass::Solid))),
         ],

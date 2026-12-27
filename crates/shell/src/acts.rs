@@ -77,6 +77,7 @@ impl App {
                     self.open(w, Some(at.monitor), from)
                 }
             }
+            Act::Close if at.monitor == crate::overlay::DESK => self.close_desk(),
             Act::Close => self.close(true),
 
             Act::App(id) | Act::NewWindow(id) if id.starts_with("folder:") => {
@@ -384,6 +385,12 @@ impl App {
                     let _ = wins::toggle_desktop();
                 }
             }
+            Act::WindowsStart => {
+                self.close(false);
+                if !self.run.hands_off {
+                    smooth_platform::keys::start_menu();
+                }
+            }
             Act::WindowsNotifications => {
                 self.close(true);
                 if !self.run.hands_off {
@@ -437,11 +444,11 @@ impl App {
                 self.set(|c| c.weather.town = Some(t));
             }
             Act::Set(f) => {
-                if matches!(self.panel(), Some(What::Settings(_))) {
+                if self.desk().is_some() {
                     self.set_field(None);
                 }
                 self.set(|c| f(c));
-                if matches!(self.panel(), Some(What::Settings(Page::Look))) {
+                if matches!(self.desk(), Some(What::Settings(Page::Look))) {
                     self.st.color_fields();
                 }
             }
@@ -574,6 +581,13 @@ impl App {
         self.dirty |= topic::NOTES;
     }
     pub fn tray_icon(&mut self, i: usize, at: At, c: tray::Click) {
+        // Our own needs no detour through the notification area.
+        if self.st.tray.get(i).is_some_and(|t| t.hwnd == self.link_host()) {
+            return match c {
+                tray::Click::Right => self.open_menu(What::Menu(Menu::Own), at.monitor, at.x, at.y),
+                _ => self.open(What::Settings(Page::General), None, None),
+            };
+        }
         // Keyboard users can have their pointer on an entirely different monitor.
         if let (Some(t), Some(screen)) = (self.st.tray.get(i).cloned(), self.screen(at.monitor)) {
             let x = screen.m.x + (at.x * screen.scale).round() as i32;

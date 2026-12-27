@@ -3,7 +3,7 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Alignment, GroupMode, HomeMode, Island};
+use smooth_core::config::GroupMode;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
@@ -29,7 +29,7 @@ pub fn question(st: &State, id: &str) -> String {
     };
     tr("Uninstall {}?").replace("{}", &name)
 }
-fn items(st: &State, sh: &Shared, mut ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
+fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
     let monitor = ctx.monitor;
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
@@ -179,66 +179,19 @@ fn items(st: &State, sh: &Shared, mut ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
+        // The same two as on the taskbar of Windows, and help for when it is stuck.
         Menu::Bar | Menu::Tile(_) => {
-            let mut v = vec![];
+            vec![i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())), i(g::SETTINGS, tr("Taskbar settings"), Act::Open(What::Settings(Page::Bar))), None, i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer)]
+        }
+        Menu::Own => {
+            let mut v = vec![i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))), i(g::HOME, tr("Open Home panel"), Act::Open(What::Home))];
             if st.update.newer().is_some() {
-                v = vec![i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)), None];
-            }
-            if *m == Menu::Tile(Island::Pill) {
-                v.push(i(g::HIDE, tr("Hide Home tile"), Act::Set(Rc::new(|c| c.bar.home_tile.toggle()))));
-                v.push(i(g::HOME, tr("Hide when idle"), Act::Set(Rc::new(|c| c.bar.home_tile.select(HomeMode::Activity)))));
-            } else {
-                v.push(i(g::HOME, tr("Open Home panel"), Act::Open(What::Home)));
-                if st.cfg.bar.home_tile.mode == HomeMode::Hidden {
-                    v.push(i(g::ADD, tr("Show Home tile"), Act::Set(Rc::new(|c| c.bar.home_tile.toggle()))));
-                }
-            }
-            if st.editor.can_undo() {
-                v.push(i(g::BACK, tr("Undo"), crate::editor::Command::Undo.into()));
-            }
-            if let Menu::Tile(item) = *m {
-                if !item.fixed() && !item.system() {
-                    v.push(i(g::SETTINGS, tr("Widget settings"), crate::editor::Command::Widget(item).into()));
-                }
-                v.push(i(g::BRUSH, tr("Tile appearance"), crate::editor::Command::Scope(smooth_core::appearance::Scope::Tile(item)).into()));
-                let mut row = crate::layout::islands(st, sh, &mut ctx, None);
-                row.retain(|(kind, _)| ctx.second_row(*kind) == ctx.second_row(item) && (!st.tray_right(monitor) || !kind.system()));
-                if let Some(index) = row.iter().position(|(kind, _)| *kind == item) {
-                    if index > 0 && !st.cfg.bar.locked(item) {
-                        v.push(i(g::LEFT, tr("Move left"), super::settings::move_tile(item, row[index - 1].0)));
-                    }
-                    if let Some((target, _)) = row.get(index + 1).filter(|_| !st.cfg.bar.locked(item)) {
-                        v.push(i(g::RIGHT, tr("Move right"), super::settings::move_tile(item, *target)));
-                    }
-                    if !item.fixed() {
-                        v.push(i(g::HIDE, tr("Hide from the bar"), Act::Set(Rc::new(move |c| c.bar.toggle_widget(item)))));
-                    }
-                    v.push(None);
-                }
-            }
-            if st.cfg.bar.alignment != Alignment::Center || st.cfg.bar.center_apps || st.cfg.tray.align_right || st.cfg.bar.geometry.offset != 0 || !st.cfg.bar.geometry.anchors.is_empty() {
-                v.push(i(
-                    g::SCREEN,
-                    tr("Center entire taskbar"),
-                    Act::Set(Rc::new(|c| {
-                        c.bar.alignment = Alignment::Center;
-                        c.bar.center_apps = false;
-                        c.bar.geometry.offset = 0;
-                        c.bar.geometry.anchors.clear();
-                        c.tray.align_right = false;
-                    })),
-                ));
+                v.push(i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)));
             }
             v.extend([
-                i(g::BRUSH, tr("Glass and colour"), crate::editor::Command::Scope(smooth_core::appearance::Scope::Taskbar).into()),
-                i(g::PICTURE, tr("Presets"), crate::editor::Command::Tab(crate::editor::Tab::Presets).into()),
-                i(g::APPS, tr("Taskbar layout"), Act::Open(What::Settings(Page::Bar))),
-                i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
-                i(g::BELL, tr("System tray"), Act::Open(What::Settings(Page::SystemTray))),
-                i(g::WINDOW, tr("Taskbar settings"), Act::Url("ms-settings:taskbar".into())),
                 None,
+                i(if st.autostart { g::CHECK } else { g::POWER }, tr("Start with Windows"), Act::Autostart(!st.autostart)),
                 i(if st.cfg.context.presentation { g::CHECK } else { g::SCREEN }, tr("Presentation mode"), Act::Set(Rc::new(|c| c.context.presentation ^= true))),
-                i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
                 None,
                 i(g::CLOSE, tr("Quit"), Act::Quit),
@@ -323,7 +276,7 @@ fn items(st: &State, sh: &Shared, mut ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
-    let v = items(st, sh, ctx, m);
+    let v = items(st, ctx, m);
     let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
     let w = w.fold(120.0, f32::max).min(320.0);
     ((w.ceil() + 68.0).min(ctx.w - 16.0), (v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 14.0).min(ctx.h - 18.0))
@@ -332,7 +285,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
 pub fn draw(ui: &mut Ui, m: &Menu) {
     let c = ui.c;
     let mut a = ui.p.area().inset(7.0, 7.0);
-    let list = items(ui.st, ui.p.shared(), ui.ctx, m);
+    let list = items(ui.st, ui.ctx, m);
     let n = list.iter().flatten().count().max(1);
     let height = ((a.h - (list.len() - n) as f32 * GAP) / n as f32).min(ROW);
     for i in list {

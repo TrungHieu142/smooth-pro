@@ -70,7 +70,7 @@ fn glass(l: &mut List) {
         }
     }
     let look = &st.cfg.look;
-    let f = st.finish(scope, l.ui.ctx.monitor);
+    let f = st.own_finish(scope, l.ui.ctx.monitor);
     let layer = look.surfaces.layer(scope);
     let material = f.material.unwrap_or(look.glass);
     let actual = st.material(&f);
@@ -82,7 +82,12 @@ fn glass(l: &mut List) {
         p.fill_gradient(sample, 16.0, &[(0.0, rgb(0x122343)), (0.5, rgb(0x617aa5)), (1.0, rgb(0xd9c6b8))], true);
         let r = sample.inset(16.0, 11.0);
         let radius = (f.radius.unwrap_or(22) as f32).min(r.h * 0.5);
-        p.fill_gradient(r, radius, &[(0.0, pal.tint.0), (1.0, pal.tint.1)], false);
+        if f.gloss == Some(true) {
+            let stops = smooth_compose::glass::GLOSS.map(|(at, light)| (at, Color::WHITE.alpha(light).over(pal.tint.0.mix(pal.tint.1, at))));
+            p.fill_gradient(r, radius, &stops, false);
+        } else {
+            p.fill_gradient(r, radius, &[(0.0, pal.tint.0), (1.0, pal.tint.1)], false);
+        }
         if f.border != Some(0) {
             p.stroke(r, radius, f.border.unwrap_or(1) as f32, pal.rim);
         }
@@ -101,7 +106,7 @@ fn glass(l: &mut List) {
     l.pick(
         tr("Material"),
         "",
-        &[(tr("Live"), material == Glass::Live, m(Glass::Live)), (tr("Wallpaper"), material == Glass::Wallpaper, m(Glass::Wallpaper)), (tr("Solid"), material == Glass::Solid, m(Glass::Solid))],
+        &[(tr("Live"), material == Glass::Live, m(Glass::Live)), (tr("See-through"), material == Glass::Clear, m(Glass::Clear)), (tr("Wallpaper"), material == Glass::Wallpaper, m(Glass::Wallpaper)), (tr("Solid"), material == Glass::Solid, m(Glass::Solid))],
     );
     if !st.look.transparency && material != Glass::Solid {
         let on = f.wallpaper_fallback == Some(true);
@@ -115,6 +120,9 @@ fn glass(l: &mut List) {
     } else if material == Glass::Solid {
         l.note(tr("Solid colour uses 100% opacity."));
     }
+    let gloss = f.gloss == Some(true);
+    l.switch(tr("Glossy edges"), tr("Light along the rim, as on iOS glass"), gloss, Act::Set(Rc::new(move |c| c.look.surfaces.edit(scope).gloss = Some(!gloss))));
+    l.button(tr("iOS glass"), tr("Clear, with bright edges, for this section"), tr("Use"), Act::Set(Rc::new(move |c| *c.look.surfaces.edit(scope) = Finish::liquid())));
     if actual == Glass::Wallpaper {
         l.adjust(tr("Wallpaper blur"), "", f.blur.unwrap_or(9).into(), Control::Blur, "");
     }
@@ -197,7 +205,7 @@ fn glass(l: &mut List) {
         l.adjust(tr("Top highlight"), "", f.highlight.unwrap_or(70).into(), Control::Highlight, "%");
         l.adjust(tr("Shadow spread"), "", f.reach.unwrap_or(34).into(), Control::Reach, " px");
         l.adjust(tr("Shadow offset"), "", f.offset.unwrap_or(6).into(), Control::Offset, " px");
-        if actual != Glass::Solid {
+        if !matches!(actual, Glass::Solid | Glass::Clear) {
             l.adjust(
                 tr("Saturation"),
                 "",
@@ -236,6 +244,7 @@ pub(super) fn name(p: BuiltIn) -> &'static str {
         BuiltIn::Day => tr("Soft daylight"),
         BuiltIn::Focus => tr("Focus"),
         BuiltIn::Classic => tr("Classic"),
+        BuiltIn::Liquid => tr("iOS glass"),
     }
 }
 
@@ -312,6 +321,7 @@ fn description(p: &Preset) -> String {
     let glass = match f.material.unwrap_or(p.glass) {
         Glass::Live => tr("Live"),
         Glass::Solid => tr("Solid"),
+        Glass::Clear => tr("See-through"),
         Glass::Wallpaper => tr("Wallpaper"),
     };
     let value = if f.material.unwrap_or(p.glass) == Glass::Solid { 100 } else { f.opacity.unwrap_or((p.tint * 100.0).round() as u8) };

@@ -19,6 +19,15 @@ impl Color {
     pub const fn alpha(self, a: f32) -> Color {
         Color { a, ..self }
     }
+    /// What is seen when this lies on `below`.
+    pub fn over(self, below: Color) -> Color {
+        let a = self.a + below.a * (1.0 - self.a);
+        if a <= 0.0 {
+            return below;
+        }
+        let q = |top: f32, low: f32| (top * self.a + low * below.a * (1.0 - self.a)) / a;
+        Color { r: q(self.r, below.r), g: q(self.g, below.g), b: q(self.b, below.b), a }
+    }
     pub fn mix(self, o: Color, t: f32) -> Color {
         let m = |a: f32, b: f32| a + (b - a) * t;
         Color { r: m(self.r, o.r), g: m(self.g, o.g), b: m(self.b, o.b), a: m(self.a, o.a) }

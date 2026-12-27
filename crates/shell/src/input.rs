@@ -18,6 +18,14 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
+/// The menu of a tile where nothing on it has its own.
+fn slot_menu(slot: Slot) -> Menu {
+    match slot {
+        Slot::Bar(i) => Menu::Tile(i),
+        _ => Menu::Bar,
+    }
+}
+
 /// What the held mouse button is doing. Screens are given by their input window.
 pub enum Grab {
     None,
@@ -64,6 +72,8 @@ const TAKE_DRAG: f32 = 6.0;
 const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
+/// Seconds an arrow key moves the song.
+const SEEK: f64 = 5.0;
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
@@ -86,7 +96,7 @@ impl App {
             // Letting go ourselves also reports this, perhaps after the next press.
             Ev::Lost if !win::captured() => self.let_go(),
             Ev::Wheel(h, d, x, y) => self.wheel(h, d, x, y),
-            Ev::Key(k) => self.key_down(k),
+            Ev::Key(k, again) => self.key_down(k, again),
             Ev::Char(c) => self.typed(c),
             _ => {}
         }
@@ -98,7 +108,7 @@ impl App {
     fn at_the_edge(&mut self, n: usize) {
         // What is full screen has the edge to itself: a video has buttons there, and in a game the
         // pointer goes anywhere without being seen.
-        if self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
+        if self.screens[n].side == Side::Here || self.screens[n].is_desk() || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
             return;
         }
         let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;
@@ -178,7 +188,7 @@ impl App {
                         let screen = &self.screens[n];
                         let second = screen.ctx.second_row(*i);
                         let row = screen.bar.iter().filter(|(kind, _)| screen.ctx.second_row(*kind) == second && (*kind != Island::Pill || self.st.home_in_row())).map(|(kind, s)| (*kind, s.rect));
-                        let Some(mut drag) = IslandDrag::new(*i, row, *px, self.st.tray_right(self.screens[n].m.id)) else { return };
+                        let Some(mut drag) = IslandDrag::new(*i, row, *px, self.st.tray_right(self.screens[n].m.id), |a, b| self.st.cfg.bar.same_group(a, b)) else { return };
                         drag.move_pointer(x);
                         self.st.arranging = None;
                         self.shown.held = Some((screen.m.id, drag));
@@ -492,7 +502,17 @@ impl App {
             return self.let_go();
         }
         self.cancel(Tick::TileDrag);
+        let at = (x, y);
         let (x, y) = self.screens[n].point(x, y);
+        // The Start menu of Windows does not notice clicks on the bar, and while it is open nothing else can come to the
+        // front. So it is closed first. Its own button does that anyway.
+        if !self.run.hands_off && !self.screens[n].is_desk() && wins::start_open() && !self.starts_windows(n, x, y) {
+            if self.start_click.is_none() {
+                keys::start_menu();
+            }
+            self.start_click = Some((h, button, at.0, at.1, Instant::now() + Duration::from_millis(700)));
+            return self.later(Tick::StartGone, 30);
+        }
         self.point(n, Some((x, y)));
         self.hide_tip();
         self.show_focus(None);
@@ -511,11 +531,14 @@ impl App {
             }
             return;
         }
+        if hit.is_none() && button == Button::Right && self.screens[n].ground(&self.st).is_some_and(|r| r.contains(x, y)) {
+            return self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
+        }
         let Some((slot, place)) = hit else { return };
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
-                self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
+                self.open_menu(What::Menu(slot_menu(slot)), self.screens[n].m.id, x, y);
             } else {
                 self.set_field(self.home_field());
             }
@@ -561,6 +584,28 @@ impl App {
                 self.after(Tick::TileDrag, 32);
             }
         }
+    }
+    fn starts_windows(&self, n: usize, x: f32, y: f32) -> bool {
+        let spot = self.screens[n].hit(&self.st, x, y).and_then(|(slot, p)| self.screens[n].spot(slot, p?));
+        spot.is_some_and(|(s, _)| matches!(s.act, Act::WindowsStart))
+    }
+    /// The click that closed the Start menu does what it would have done without it.
+    pub fn start_gone(&mut self) {
+        let Some((h, button, x, y, until)) = self.start_click else { return };
+        if wins::start_open() {
+            if Instant::now() < until {
+                self.later(Tick::StartGone, 30);
+            } else {
+                self.start_click = None;
+            }
+            return;
+        }
+        self.start_click = None;
+        // The app that was in front before is wanted now, not to be put away.
+        self.st.active = 0;
+        self.press(h, button, x, y);
+        self.release(h, button, x, y);
+        self.activated();
     }
     /// What was pressed gives way and lights up at that point; `None` when it is let go.
     fn feel(&mut self, n: usize, slot: Slot, place: Place, at: Option<(f32, f32)>) {
@@ -620,7 +665,7 @@ impl App {
                             self.dirty |= topic::SEARCH;
                         }
                         let act = match (&spot.alt, slot) {
-                            (Act::None, _) if self.is_island(n, slot) => Act::Open(What::Menu(Menu::Bar)),
+                            (Act::None, _) if self.is_island(n, slot) => Act::Open(What::Menu(slot_menu(slot))),
                             (Act::TrayMenu(i), _) if win::held(VK_SHIFT) => {
                                 let Some(icon) = self.st.tray.get(*i) else { return };
                                 let pid = smooth_platform::tray::owner_pid(icon);
@@ -1068,7 +1113,7 @@ impl App {
 
     // The keyboard.
 
-    fn key_down(&mut self, k: u16) {
+    fn key_down(&mut self, k: u16, again: bool) {
         let k = VIRTUAL_KEY(k);
         if k == VK_ESCAPE && (matches!(self.grab, Grab::App { .. } | Grab::Tray { .. } | Grab::Island | Grab::Row(..)) || self.pressed_tile().is_some()) {
             win::capture(None);
@@ -1079,14 +1124,14 @@ impl App {
             return;
         }
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
-        if self.shown.panel.is_none() && self.shown.menu.is_none() {
+        if !self.at_desk && self.shown.panel.is_none() && self.shown.menu.is_none() {
             return;
         }
         let menu = self.shown.menu.is_some();
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
-            VK_F if ctrl && matches!(self.panel(), Some(What::Settings(_))) => {
+            VK_F if ctrl && self.at_desk => {
                 self.show_focus(None);
                 self.set_field(Some(Field::FindSetting));
                 self.st.drafts.entry(Field::FindSetting).or_default().select_all();
@@ -1099,7 +1144,7 @@ impl App {
                 return;
             }
             VK_ESCAPE if self.st.editor.previewing() => return self.cancel_design(),
-            VK_Z if ctrl && self.st.field.is_none() && matches!(self.panel(), Some(What::Settings(_))) => return self.design(crate::editor::Command::Undo, self.st.monitor),
+            VK_Z if ctrl && self.st.field.is_none() && self.at_desk => return self.design(crate::editor::Command::Undo, crate::overlay::DESK),
             VK_ESCAPE => {
                 match self.st.field {
                     Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::FindApp | Field::Search | Field::Filter | Field::Clips) => {
@@ -1112,11 +1157,14 @@ impl App {
                         self.forget_password();
                         self.dirty |= topic::VIEW;
                     }
+                    // A window is not closed by accident.
+                    _ if self.at_desk => self.set_field(None),
                     _ => self.close(true),
                 }
                 return;
             }
             _ if self.clips_key(k, ctrl) => return,
+            _ if !ctrl && !shift && !win::held(VK_MENU) && self.music_key(k, again) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
@@ -1163,15 +1211,43 @@ impl App {
             _ => {}
         }
     }
+    /// Next to the player the space bar and the arrows work as they do in a player,
+    /// until Tab asks for the buttons or a field takes the text.
+    fn music_key(&mut self, k: VIRTUAL_KEY, again: bool) -> bool {
+        if self.at_desk || self.shown.menu.is_some() || self.focus.is_some() || self.st.field.is_some() || !self.panel().is_some_and(|w| self.st.plays(w)) {
+            return false;
+        }
+        match k {
+            VK_SPACE if again => {}
+            VK_SPACE => self.act(Act::Media(smooth_platform::media::Cmd::Toggle), self.keyboard()),
+            VK_LEFT => self.seek(-SEEK),
+            VK_RIGHT => self.seek(SEEK),
+            VK_UP | VK_DOWN => {
+                let step = i32::from(self.st.cfg.tray.volume_step).max(1);
+                self.volume(if k == VK_UP { step } else { -step });
+            }
+            _ => return false,
+        }
+        true
+    }
+    /// Move the song by so many seconds.
+    fn seek(&mut self, by: f64) {
+        let Some(t) = self.st.track.as_mut().filter(|t| t.can_seek) else { return };
+        (t.position, t.at) = ((t.now() + by).clamp(0.0, t.duration), Instant::now());
+        let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
+        self.sought = Some(Instant::now());
+        self.dirty |= topic::MEDIA;
+    }
     /// An action started from the keyboard happens on the open panel.
     pub fn keyboard(&self) -> At {
-        let monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
+        let monitor = if self.at_desk { crate::overlay::DESK } else { self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor) };
         let r = self.screens.iter().find(|s| s.m.id == monitor).and_then(|s| s.island(Island::Pill)).unwrap_or_default();
         At { monitor, slot: Slot::Pop, from: r, x: r.cx(), y: r.y }
     }
     /// The surface that has the keyboard.
     pub fn front(&self) -> Option<(usize, Slot)> {
-        let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
+        let menu = self.shown.menu.as_ref().filter(|m| !self.at_desk || m.monitor == crate::overlay::DESK);
+        let p = menu.or(if self.at_desk { self.shown.desk.as_ref() } else { self.shown.panel.as_ref() })?;
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
         let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
         Some((n, slot.or_else(|| crate::overlay::grows_from(&self.st, &p.what).map(Slot::Bar))?))
@@ -1340,6 +1416,8 @@ impl App {
             }
         };
         match k {
+            // Windows opens its menu itself and takes the keyboard.
+            Key::Win if self.st.cfg.general.windows_start => self.close(false),
             Key::Win => {
                 if self.shown.panel.is_some() && !self.soft && self.panel() != Some(&What::Start) {
                     self.close(true)

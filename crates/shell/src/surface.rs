@@ -4,7 +4,7 @@ use crate::state::{Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::parts::{glide, soft_edges, Bars, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, Layer, Shape};
 use smooth_core::color::Color;
@@ -235,7 +235,7 @@ pub struct Page {
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
-    wave: Option<(Rect, Color, Wave)>,
+    wave: Option<(Rect, Color, Wave, Bars)>,
     marquee: Option<(Rect, String, Marquee)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
@@ -371,10 +371,10 @@ impl Page {
             }
         }
         match self.out.wave {
-            Some((r, c)) => {
+            Some((r, c, bars)) => {
                 let r = px(r, k);
                 match &mut self.wave {
-                    Some((at, col, w)) if *at == r => {
+                    Some((at, col, w, was)) if *at == r && *was == bars => {
                         if *col != c {
                             *col = c;
                             w.color(cx.gfx, c)?;
@@ -384,9 +384,9 @@ impl Page {
                         if let Some(w) = self.wave.take() {
                             self.drop_part(&w.2.visual);
                         }
-                        let w = Wave::new(cx.gfx, r, c)?;
+                        let w = Wave::new(cx.gfx, r, k, bars, c)?;
                         kids.InsertAtTop(&w.visual)?;
-                        self.wave = Some((r, c, w));
+                        self.wave = Some((r, c, w, bars));
                     }
                 }
             }
@@ -480,7 +480,7 @@ impl Page {
                     }
                     if fresh {
                         // It stands on the edge of the screen; the mark turns around its middle.
-                        let ground = if matches!(s.draw, Drawn::Mark | Drawn::Chevron(_)) { r.h / 2.0 } else { self.ground(cx, r.h) };
+                        let ground = if matches!(s.draw, Drawn::Mark(false) | Drawn::Chevron(_)) { r.h / 2.0 } else { self.ground(cx, r.h) };
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
@@ -569,7 +569,7 @@ impl Page {
         }
         for l in self.sprites.values() {
             let angle = match l.sprite.draw {
-                Drawn::Mark => 90.0,
+                Drawn::Mark(false) => 90.0,
                 Drawn::Chevron(_) => 180.0,
                 _ => continue,
             };
@@ -606,7 +606,7 @@ impl Page {
         Ok(())
     }
 
-    pub fn levels(&self, v: &[f32; 5], time: Duration) {
+    pub fn levels(&self, v: &[f32], time: Duration) {
         if let Some(w) = &self.wave {
             let _ = w.2.set(v, time);
         }

@@ -169,10 +169,17 @@ impl Lister {
     }
 }
 
+/// What Win+D does: show the desktop, or bring the windows back.
 pub fn toggle_desktop() -> windows::core::Result<()> {
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
     use windows::Win32::UI::Shell::{IShellDispatch4, Shell};
+    /// The command of Explorer's own taskbar.
+    const TOGGLE_DESKTOP: usize = 407;
     unsafe {
+        // Windows' function for it sends this to the first taskbar it finds, which is our tray host. So ask the real one.
+        if let Some(bar) = crate::taskbar::explorer_bars().into_iter().find(|h| class(*h) == "Shell_TrayWnd") {
+            return PostMessageW(Some(bar), WM_COMMAND, WPARAM(TOGGLE_DESKTOP), LPARAM(0));
+        }
         let shell: IShellDispatch4 = CoCreateInstance(&Shell, None, CLSCTX_ALL)?;
         shell.ToggleDesktop()
     }
@@ -180,6 +187,15 @@ pub fn toggle_desktop() -> windows::core::Result<()> {
 
 pub fn foreground() -> isize {
     unsafe { id(GetForegroundWindow()) }
+}
+/// Is the Start menu of Windows, or its search, open? It has the keyboard then.
+pub fn start_open() -> bool {
+    let h = foreground();
+    h != 0 && crate::util::process_path(pid(hwnd(h))).is_some_and(|p| start_host(&p))
+}
+fn start_host(path: &str) -> bool {
+    let name = path.rsplit('\\').next().unwrap_or("").to_ascii_lowercase();
+    ["startmenuexperiencehost.exe", "searchhost.exe", "searchapp.exe"].contains(&name.as_str())
 }
 /// The window itself, or the main one if it is a dialog of it.
 pub fn root_owner(h: isize) -> isize {
@@ -403,6 +419,13 @@ pub fn fullscreen(h: isize) -> Option<isize> {
         is_fullscreen_window(&class(w), style, IsZoomed(w).as_bool(), r, i.rcMonitor).then_some(m.0 as isize)
     }
 }
+/// The monitor a window is maximised on.
+pub fn maximized(h: isize) -> Option<isize> {
+    unsafe {
+        let w = hwnd(h);
+        (IsZoomed(w).as_bool() && !IsIconic(w).as_bool()).then(|| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize)
+    }
+}
 /// Does what is visible of a window reach into this part of a monitor (`left, top, right, bottom`)?
 pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> bool {
     unsafe {
@@ -570,6 +593,14 @@ pub fn describe(exe: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_and_search_are_told_from_apps() {
+        assert!(start_host(r"C:\Windows\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe"));
+        assert!(start_host(r"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe"));
+        assert!(!start_host(r"C:\Windows\explorer.exe") && !start_host(""));
+    }
+
 
     #[test]
     fn a_program_windows_never_saw_as_a_game_is_not_listed() {

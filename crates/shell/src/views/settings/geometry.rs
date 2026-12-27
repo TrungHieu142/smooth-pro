@@ -9,6 +9,7 @@ pub(super) fn preview(l: &mut List) {
     let mut ctx = l.ui.ctx;
     let list = crate::layout::islands(st, l.ui.p.shared(), &mut ctx, None);
     let pal = l.ui.c;
+    let g = &st.cfg.bar.geometry;
     let p = &mut l.ui.p;
     p.fill(r, 14.0, pal.well);
     let track = r.inset(12.0, 0.0);
@@ -25,7 +26,8 @@ pub(super) fn preview(l: &mut List) {
         let bar = rect(track.x + tile.x * k, y - h * 0.5, (tile.w * k - 1.0).max(3.0), h);
         p.fill(bar, 5.0, if *i == Island::Apps { pal.accent } else { pal.dim });
     }
-    p.fill(rect(track.cx(), track.y + 4.0, 1.0, track.h - 8.0), 0.5, pal.text.alpha(0.7));
+    let middle = if st.cfg.bar.center_apps && st.alignment(ctx.monitor) == Alignment::Center { track.w * g.apps_at as f32 / 100.0 } else { track.w / 2.0 };
+    p.fill(rect(track.x + middle, track.y + 4.0, 1.0, track.h - 8.0), 0.5, pal.text.alpha(0.7));
     if let (Some((_, first)), Some((_, last))) = (list.first(), list.iter().rev().find(|(i, _)| !ctx.second_row(*i) && (!st.tray_right(ctx.monitor) || !i.system()))) {
         let mid = list.iter().find(|(i, _)| *i == Island::Apps && st.cfg.bar.center_apps).map_or((first.x + last.right()) / 2.0, |(_, r)| r.cx());
         p.circle(track.x + mid * k, track.bottom() - 6.0, 3.0, pal.accent);
@@ -86,6 +88,7 @@ pub(super) fn rows(l: &mut List) {
                 anchors: std::mem::take(&mut g.anchors),
                 priority: std::mem::take(&mut g.priority),
                 locked: std::mem::take(&mut g.locked),
+                groups: std::mem::take(&mut g.groups),
                 min_width: std::mem::take(&mut g.min_width),
                 max_width: std::mem::take(&mut g.max_width),
                 ..Default::default()
