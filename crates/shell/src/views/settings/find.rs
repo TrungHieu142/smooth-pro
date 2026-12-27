@@ -73,6 +73,7 @@ fn results(query: &str) -> Vec<(Page, &'static str, Option<Island>)> {
         (Bar, "Flat bar under maximised windows", "nền màu đen phóng to toàn màn hình thanh taskbar translucenttb black fill"),
         (Context, "Screens", "màn hình monitor"),
         (Context, "Automatic appearance", "quy tắc pin thay đổi giao diện ban đêm"),
+        (General, "Lunar calendar", "âm lịch lịch âm ngày lễ tết calendar"),
         (General, "Language", "ngôn ngữ tiếng việt"),
         (Search, "Windows logo", "nút Start icon biểu tượng logo cửa sổ"),
         (Search, "Start menu of Windows", "start menu gốc mặc định windows nút win nhóm thư mục ghim menu startowe"),

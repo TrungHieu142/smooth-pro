@@ -12,6 +12,7 @@ pub mod groups;
 pub mod i18n;
 pub mod ics;
 pub mod layout;
+pub mod lunar;
 pub mod preset;
 pub mod profile;
 pub mod quickadd;

@@ -4,6 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
 use smooth_core::date::{clock, countdown, minutes};
+use smooth_core::lunar::{feast, Lunar};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
@@ -28,6 +29,29 @@ pub(super) fn weeks(st: &State, full: bool) -> usize {
     let first = smooth_core::date::Date::new(st.day.y, st.day.m, 1);
     let start = first.week_start(st.cfg.general.week_starts_monday);
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
+}
+/// One line of days. `roomy`: in a panel of its own, where two numbers have more room.
+pub(super) fn week_height(st: &State, roomy: bool) -> f32 {
+    if roomy && st.cfg.general.shows_lunar() {
+        46.0
+    } else {
+        40.0
+    }
+}
+/// The line about the chosen day.
+pub(super) fn lunar_height(st: &State) -> f32 {
+    if st.cfg.general.shows_lunar() {
+        28.0
+    } else {
+        0.0
+    }
+}
+/// `Âm lịch: 19 tháng 11 năm Bính Ngọ  ·  Giáng sinh`
+fn lunar_text(d: smooth_core::date::Date) -> String {
+    let l = Lunar::of(d);
+    let month = if l.leap { tr("{} (leap)").replace("{}", &l.m.to_string()) } else { l.m.to_string() };
+    let day = tr("Lunar day {}, month {}, year {}").replacen("{}", &l.d.to_string(), 1).replacen("{}", &month, 1).replacen("{}", &l.year_name(), 1);
+    feast(d).map_or(day.clone(), |name| format!("{day}  ·  {name}"))
 }
 pub(super) fn agenda_height(st: &State) -> f32 {
     let n = st.agenda(st.day).len();
@@ -124,7 +148,7 @@ pub fn draw(ui: &mut Ui) {
         }
     }
     if h.calendar {
-        calendar(ui, a, st.month);
+        calendar(ui, a, st.month, false);
     }
 }
 
@@ -344,8 +368,44 @@ pub(super) fn notifications(ui: &mut Ui, mut a: Rect) {
     ui.button(a.cut_top(34.0).center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
 }
 
-pub(super) fn calendar(ui: &mut Ui, mut a: Rect, full: bool) {
+/// A day with the one of the lunar calendar in its corner.
+fn lunar_day(ui: &mut Ui, r: Rect, d: smooth_core::date::Date, on: bool, other: bool, color: smooth_core::color::Color) {
     let (st, c) = (ui.st, ui.c);
+    let strength = if other { 0.35 } else { 1.0 };
+    if on {
+        ui.p.fill(r, 9.0, c.accent);
+    } else {
+        ui.p.fill(r, 9.0, c.card.alpha(c.card.a * strength));
+        ui.p.stroke(r, 9.0, if d == st.today() { 1.5 } else { 1.0 }, if d == st.today() { c.accent } else { c.line });
+    }
+    let q = r.inset(6.0, 3.0);
+    ui.text(&d.d.to_string(), rect(q.x, q.y, q.w, 18.0), 13.5, 600, if on { c.on_accent } else { color.alpha(strength) });
+    // The month is said where one begins.
+    let l = Lunar::of(d);
+    let start = l.d == 1 || d.d == 1;
+    let small = if start { format!("{}/{}", l.d, l.m) } else { l.d.to_string() };
+    ui.right(&small, rect(q.x, q.bottom() - 14.0, q.w, 14.0), 10.5, if start { 700 } else { 400 }, if on { c.on_accent } else { c.warn.alpha(strength) });
+    let name = feast(d);
+    if name.is_some() {
+        ui.p.circle(q.right() - 1.5, q.y + 4.5, 2.2, if on { c.on_accent } else { c.bad.alpha(strength) });
+    }
+    for k in 0..st.agenda(d).len().min(3) {
+        ui.p.circle(q.x + 2.0 + k as f32 * 5.0, q.bottom() - 5.0, 1.7, if on { c.on_accent } else { c.accent });
+    }
+    let s = ui.spot(r, &long_date(d), 9.0, Act::Day(d));
+    s.role = Role::Radio(on);
+    s.detail = lunar_text(d);
+    s.tip = name.map(Into::into);
+}
+pub(super) fn calendar(ui: &mut Ui, mut a: Rect, full: bool, roomy: bool) {
+    let (st, c) = (ui.st, ui.c);
+    let lunar = st.cfg.general.shows_lunar();
+    // Sundays and Saturdays stand out where the lunar days do.
+    let shade = |d: smooth_core::date::Date, other| match d.weekday() {
+        6 if lunar => c.bad,
+        5 if lunar => c.good,
+        _ => other,
+    };
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
     let mut head = a.cut_top(34.0);
@@ -365,12 +425,18 @@ pub(super) fn calendar(ui: &mut Ui, mut a: Rect, full: bool) {
     let first = if full { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
     let names = a.cut_top(22.0).columns(7, 4.0);
     for (i, r) in names.into_iter().enumerate() {
-        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
+        let d = first.add(i as i64);
+        ui.center(weekday_short(d.weekday()).trim_end_matches('.'), r, 11.5, if lunar { 600 } else { 400 }, shade(d, c.faint));
     }
     for week in 0..weeks(st, full) {
-        for (i, r) in a.cut_top(40.0).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
+        for (i, r) in a.cut_top(week_height(st, roomy)).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
             let d = first.add((week * 7 + i) as i64);
             let on = d == st.day;
+            if lunar {
+                let other = full && d.m != st.day.m;
+                lunar_day(ui, r.inset(0.0, 1.0), d, on, other, shade(d, c.text));
+                continue;
+            }
             let q = r.center(36.0, 36.0);
             if on {
                 ui.p.fill(q, 12.0, c.accent);
@@ -391,6 +457,10 @@ pub(super) fn calendar(ui: &mut Ui, mut a: Rect, full: bool) {
             }
             ui.spot(q, &long_date(d), 12.0, Act::Day(d)).role = Role::Radio(on);
         }
+    }
+    if roomy && lunar {
+        let line = a.cut_top(lunar_height(st));
+        ui.text(&lunar_text(st.day), rect(line.x + 4.0, line.y + 6.0, line.w - 8.0, 20.0), 12.5, 600, c.warn);
     }
     a.cut_top(8.0);
     let list = st.agenda(st.day);
