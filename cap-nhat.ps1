@@ -26,16 +26,23 @@ $env:GIT_CONFIG_KEY_0 = 'gc.auto'; $env:GIT_CONFIG_VALUE_0 = '0'
 $env:GIT_CONFIG_KEY_1 = 'maintenance.auto'; $env:GIT_CONFIG_VALUE_1 = 'false'
 if (Test-Path $log) { Move-Item $log "$log.truoc" -Force -ErrorAction SilentlyContinue }
 
-# Something started by git may still hold the file.
-function Note([string]$text) {
-    $file = New-Object IO.FileStream $log, 'Append', 'Write', 'ReadWrite'
-    $bytes = [Text.Encoding]::UTF8.GetBytes("$text`r`n")
-    try { $file.Write($bytes, 0, $bytes.Length) } finally { $file.Dispose() }
-}
+function Note([string]$text) { [IO.File]::AppendAllText($log, "$text`r`n") }
 Note "Update to $Version, $(Get-Date -Format s)"
 function Say([string]$line) { Note "== $line"; [Console]::Out.WriteLine($line); [Console]::Out.Flush() }
 # Through cmd, because Windows PowerShell takes what a program writes to stderr for an error.
-function Run([string]$command) { Note "> $command"; cmd /d /c "$command >> `"$log`" 2>&1"; $LASTEXITCODE -eq 0 }
+# Into a file of its own each time: a helper that outlives its program for a moment keeps that one in use.
+$steps = Join-Path $env:TEMP "smooth-cap-nhat-$PID"
+$script:step = 0
+function Run([string]$command) {
+    Note "> $command"
+    $script:step++
+    $said = "$steps-$script:step.log"
+    cmd /d /c "$command > `"$said`" 2>&1"
+    $ok = $LASTEXITCODE -eq 0
+    try { Note ([IO.File]::ReadAllText($said)) } catch { Note "(see $said)" }
+    Remove-Item $said -ErrorAction SilentlyContinue
+    $ok
+}
 function Step-Git([string]$arguments) { Run "git -C `"$root`" $arguments" }
 function Remove-Work {
     if (Test-Path $work) { [void](Step-Git "worktree remove --force `"$work`"") }
