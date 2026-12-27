@@ -531,14 +531,22 @@ impl App {
             }
             return;
         }
-        if hit.is_none() && button == Button::Right && self.screens[n].ground(&self.st).is_some_and(|r| r.contains(x, y)) {
-            return self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
+        if hit.is_none() && self.screens[n].ground(&self.st).is_some_and(|r| r.contains(x, y)) {
+            if button == Button::Right {
+                self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
+            } else {
+                // A click next to a panel closes it. No other window is there to notice this one.
+                self.close(true);
+            }
+            return;
         }
         let Some((slot, place)) = hit else { return };
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
                 self.open_menu(What::Menu(slot_menu(slot)), self.screens[n].m.id, x, y);
+            } else if self.is_island(n, slot) {
+                self.close(true);
             } else {
                 self.set_field(self.home_field());
             }
