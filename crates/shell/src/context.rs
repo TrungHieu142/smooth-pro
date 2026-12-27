@@ -84,13 +84,21 @@ impl State {
             2.0
         }
     }
-    /// The height of the row with the Home tile. That one is a little taller than the others, but not on a flat bar.
-    pub fn home_height(&self, id: isize) -> f32 {
+    /// The height of a tile. All are equally high on a flat bar.
+    pub fn tile_height(&self, id: isize, i: Island) -> f32 {
         if self.fills(id) {
             self.low_home_height()
         } else {
-            self.cfg.bar.home_height()
+            self.cfg.bar.tile_height(i)
         }
+    }
+    pub fn home_height(&self, id: isize) -> f32 {
+        self.tile_height(id, Island::Pill)
+    }
+    /// The highest tile that is switched on. Those that come and go by themselves count all the time, so that windows
+    /// are not resized with them.
+    pub fn row_height(&self, id: isize) -> f32 {
+        Island::ALL.iter().filter(|&&i| i.fixed() || self.shows_on(id, i)).map(|&i| self.tile_height(id, i)).fold(0.0, f32::max)
     }
     pub fn low_home_height(&self) -> f32 {
         self.cfg.bar.height()

@@ -2582,7 +2582,7 @@ impl App {
             self.st.traffic.clear();
             self.later(Tick::Stats, 0);
         }
-        if screens_changed || was.bar.geometry != now.bar.geometry || was.bar.icon_size != now.bar.icon_size {
+        if screens_changed || was.bar.geometry != now.bar.geometry || was.bar.icon_size != now.bar.icon_size || was.bar.hidden_widgets != now.bar.hidden_widgets {
             self.reserve();
         }
         if was.bar.geometry != now.bar.geometry {

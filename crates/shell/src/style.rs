@@ -162,8 +162,9 @@ impl Styles {
             if f.gloss == Some(true) {
                 let bar = matches!(scope, Scope::Taskbar | Scope::Tile(_));
                 let corner = f.radius.map_or(if bar { 24.0 } else { 28.0 }, f32::from);
-                // Both corners have to fit into the height of the bar.
-                let corner = if bar { corner.min(st.cfg.bar.height() / 2.0 - 1.0) } else { corner };
+                // Both corners have to fit into the lowest tile.
+                let low = smooth_core::config::Island::ALL.iter().map(|&i| st.cfg.bar.tile_height(i)).fold(st.cfg.bar.height(), f32::min);
+                let corner = if bar { corner.min(low / 2.0 - 1.0) } else { corner };
                 s.gloss = Some(match self.glows.get(&(corner as u8)) {
                     Some(b) => b.clone(),
                     None => {

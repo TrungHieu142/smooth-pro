@@ -287,6 +287,8 @@ pub struct Geometry {
     pub anchors: BTreeMap<Island, Alignment>,
     pub min_width: BTreeMap<Island, u16>,
     pub max_width: BTreeMap<Island, u16>,
+    /// Tiles that are not as high as the bar. The members of a group are equally high.
+    pub heights: BTreeMap<Island, u8>,
 }
 
 /// Where the tiles are and how much room they take. Not what they look like.
@@ -366,6 +368,7 @@ impl Default for Geometry {
             anchors: BTreeMap::new(),
             min_width: BTreeMap::new(),
             max_width: BTreeMap::new(),
+            heights: BTreeMap::new(),
         }
     }
 }
@@ -382,6 +385,9 @@ impl Geometry {
         self.width = self.width.clamp(35, 100);
         for w in self.min_width.values_mut().chain(self.max_width.values_mut()) {
             *w = (*w).min(600);
+        }
+        for h in self.heights.values_mut() {
+            *h = (*h).clamp(32, 72);
         }
         self.locked.sort_unstable();
         self.locked.dedup();
@@ -644,7 +650,31 @@ impl Bar {
         (self.icon_size + 8.0).max(self.geometry.start_size as f32 + 6.0)
     }
     pub fn home_height(&self) -> f32 {
-        self.height() + if self.geometry.shape == BarShape::Islands && !self.like_windows() { 6.0 } else { 0.0 }
+        self.tile_height(Island::Pill)
+    }
+    /// Only tiles with a background of their own can have a height of their own. In a group the highest one counts.
+    pub fn own_height(&self, i: Island) -> Option<f32> {
+        if self.geometry.shape != BarShape::Islands {
+            return None;
+        }
+        let one = [i];
+        let members = self.group(i).map_or(&one[..], |g| g);
+        let h = *members.iter().filter_map(|m| self.geometry.heights.get(m)).max()? as f32;
+        Some(if members.contains(&Island::Apps) { h.max(self.icons_need()) } else { h })
+    }
+    /// Without one the Home tile is a little higher than the others.
+    pub fn tile_height(&self, i: Island) -> f32 {
+        let usual = self.height() + if i == Island::Pill && self.geometry.shape == BarShape::Islands && !self.like_windows() { 6.0 } else { 0.0 };
+        self.own_height(i).unwrap_or(usual)
+    }
+    /// For the tile and all of its group; `None` is the usual height again.
+    pub fn set_height(&mut self, i: Island, height: Option<u8>) {
+        for m in self.group(i).cloned().unwrap_or_else(|| vec![i]) {
+            match height {
+                Some(h) => self.geometry.heights.insert(m, h),
+                None => self.geometry.heights.remove(&m),
+            };
+        }
     }
     pub fn like_windows(&self) -> bool {
         self.geometry.layout == Layout::Windows
@@ -1525,6 +1555,37 @@ mod tests {
         b.geometry.groups = vec![vec![Disk, Disk], vec![Pill, Memory], vec![Memory, Cpu]];
         b.geometry.repair();
         assert_eq!(b.geometry.groups, [[Pill, Memory]]);
+    }
+    #[test]
+    fn tiles_and_groups_have_heights_of_their_own() {
+        use Island::*;
+        let mut c = Config::default();
+        assert_eq!((c.bar.tile_height(Pill), c.bar.tile_height(Memory)), (46.0, 40.0));
+        c.bar.set_height(Pill, Some(40));
+        c.bar.set_height(Memory, Some(60));
+        c.bar.geometry.height = 50;
+        assert_eq!([Pill, Memory, Cpu].map(|i| c.bar.tile_height(i)), [40.0, 60.0, 50.0]);
+        // A group is as high as its highest member was, and is changed as one.
+        c.bar.join(Memory, Cpu);
+        assert_eq!(c.bar.tile_height(Cpu), 60.0);
+        c.bar.set_height(Cpu, Some(36));
+        assert_eq!([Memory, Cpu].map(|i| c.bar.tile_height(i)), [36.0, 36.0]);
+        c.repair();
+        assert_eq!(toml::from_str::<Config>(&toml::to_string(&c).unwrap()).unwrap(), c);
+        c.bar.leave(Cpu);
+        c.bar.set_height(Memory, None);
+        assert_eq!([Memory, Cpu].map(|i| c.bar.tile_height(i)), [50.0, 36.0]);
+        // Icons always fit, and each layout has its own.
+        c.bar.geometry.height = 32;
+        c.bar.set_height(Apps, Some(32));
+        assert_eq!(c.bar.tile_height(Apps), c.bar.icon_size + 8.0);
+        c.arrange(Layout::Windows);
+        c.bar.geometry.heights.clear();
+        c.arrange(Layout::Tiles);
+        assert_eq!(c.bar.tile_height(Pill), 40.0);
+        // One background for all has one height.
+        c.bar.geometry.shape = BarShape::Joined;
+        assert_eq!(c.bar.tile_height(Pill), c.bar.height());
     }
     #[test]
     fn waves_keep_their_looks_and_stay_within_bounds() {

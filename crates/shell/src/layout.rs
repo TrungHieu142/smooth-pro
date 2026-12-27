@@ -21,12 +21,12 @@ pub fn side(st: &State, monitor: isize) -> f32 {
 }
 /// The strip the bar takes up.
 pub fn strip(st: &State, ctx: Ctx) -> f32 {
-    st.home_height(ctx.monitor) + st.below(ctx.monitor) + over(st, ctx.monitor) + second(st, ctx)
+    st.row_height(ctx.monitor) + st.below(ctx.monitor) + over(st, ctx.monitor) + second(st, ctx)
 }
 /// The strip maximised windows leave to the bar. Where it turns flat above them, that is the low one from the start:
 /// otherwise a window would end at the high bar first and be resized again a moment later.
 pub fn reserved(st: &State, ctx: Ctx) -> f32 {
-    if st.cfg.context.fills(&st.cfg.bar) && !st.cfg.bar.like_windows() {
+    if st.cfg.context.fills(&st.cfg.bar) {
         st.low_home_height() + st.low_below() + LOW_OVER + second(st, ctx)
     } else {
         strip(st, ctx)
@@ -36,8 +36,11 @@ fn second(st: &State, ctx: Ctx) -> f32 {
     if ctx.wrapped == 0 {
         0.0
     } else {
-        st.cfg.bar.height() + st.gap(ctx.monitor)
+        second_height(st, ctx) + st.gap(ctx.monitor)
     }
+}
+fn second_height(st: &State, ctx: Ctx) -> f32 {
+    Island::ALL.iter().filter(|&&i| ctx.second_row(i)).map(|&i| st.tile_height(ctx.monitor, i)).fold(0.0, f32::max)
 }
 /// The air above what is on a flat bar.
 const LOW_OVER: f32 = 2.0;
@@ -52,10 +55,11 @@ fn over(st: &State, monitor: isize) -> f32 {
 
 /// A detached alert uses its own height without changing the bar under it.
 fn first_row_height(st: &State, monitor: isize) -> f32 {
+    let row = st.row_height(monitor);
     if st.home_in_row() {
-        bar::pill_height(st, monitor)
+        row.max(bar::pill_height(st, monitor))
     } else {
-        st.home_height(monitor)
+        row
     }
 }
 
@@ -327,22 +331,22 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     }
     let bottom = st.edge(ctx.monitor) == Edge::Bottom;
     let below = st.below(ctx.monitor);
-    let line = if bottom { ctx.h - below - home / 2.0 } else { below + home / 2.0 };
+    let high = st.row_height(ctx.monitor);
+    let line = if bottom { ctx.h - below - high / 2.0 } else { below + high / 2.0 };
     let place = |p: Placed<Island>| {
-        let rest = if p.kind == Island::Pill { home } else { bar.height() };
-        // Next to the taller Home tile on the same background only the middle looks right.
-        let beside_home = units.iter().any(|u| u.len() > 1 && [p.kind, Island::Pill].iter().all(|k| u.iter().any(|i| i.kind == *k)));
+        let rest = st.tile_height(ctx.monitor, p.kind);
+        // On the same background as a higher tile only the middle looks right.
+        let whole = units.iter().find(|u| u.iter().any(|i| i.kind == p.kind)).map_or(rest, |u| u.iter().map(|i| st.tile_height(ctx.monitor, i.kind)).fold(rest, f32::max));
         let line = line
             + match g.vertical {
-                _ if beside_home => 0.0,
                 Vertical::Center => 0.0,
-                Vertical::Top => (rest - home) / 2.0,
-                Vertical::Bottom => (home - rest) / 2.0,
+                Vertical::Top => (whole - high) / 2.0,
+                Vertical::Bottom => (high - whole) / 2.0,
             };
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
             _ if p.kind == Island::Pill => bar::pill_height(st, ctx.monitor),
-            _ => bar.height(),
+            _ => rest,
         };
         // Panels grow away from the edge.
         (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
@@ -356,9 +360,11 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         let mut second = row(&second, ctx.w, st.gap(ctx.monitor));
         position(st, ctx.monitor, &mut second, ctx.w, st.gap(ctx.monitor), margin);
         let offset = below + first_row_height(st, ctx.monitor) + st.gap(ctx.monitor);
-        let height = bar.height();
-        let y = if bottom { ctx.h - offset - height } else { offset };
-        output.extend(second.into_iter().map(|p| (p.kind, rect(p.x, y, p.w, height))));
+        let middle = offset + second_height(st, *ctx) / 2.0;
+        output.extend(second.into_iter().map(|p| {
+            let h = st.tile_height(ctx.monitor, p.kind);
+            (p.kind, rect(p.x, if bottom { ctx.h - middle } else { middle } - h / 2.0, p.w, h))
+        }));
     }
     output
 }
@@ -380,7 +386,7 @@ pub fn rail(st: &State, ctx: Ctx, places: &[(Island, Rect)]) -> (Rect, Vec<f32>)
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if st.zoom_on() { 16.0 } else { 10.0 };
-    let inset = strip(st, ctx) - over(st, ctx.monitor) + (first_row_height(st, ctx.monitor) - st.home_height(ctx.monitor)) + gap;
+    let inset = strip(st, ctx) - over(st, ctx.monitor) + (first_row_height(st, ctx.monitor) - st.row_height(ctx.monitor)) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
@@ -925,6 +931,50 @@ mod tests {
                 st.filled.insert(ctx.monitor);
                 islands(&st, &shared(), &mut ctx, None);
                 assert_eq!(windows, strip(&st, ctx));
+            }
+        }
+    }
+
+    #[test]
+    fn tiles_of_different_heights_stay_on_the_screen() {
+        use smooth_core::config::Layout;
+        let sh = shared();
+        for edge in [Edge::Top, Edge::Bottom] {
+            for vertical in [Vertical::Top, Vertical::Center, Vertical::Bottom] {
+                let (mut ctx, mut st) = screen(1920.0, 1080.0);
+                (st.cfg.bar.edge, st.cfg.bar.geometry.vertical) = (edge, vertical);
+                st.cfg.bar.order = vec![Island::Pill, Island::Memory, Island::Apps, Island::Tray, Island::Status];
+                st.cfg.bar.join(Island::Pill, Island::Memory);
+                st.cfg.bar.set_height(Island::Memory, Some(40));
+                st.cfg.bar.set_height(Island::Status, Some(64));
+                let v = islands(&st, &sh, &mut ctx, None);
+                let at = |i| v.iter().find(|p| p.0 == i).unwrap().1;
+                assert_eq!([Island::Pill, Island::Memory, Island::Apps, Island::Status].map(|i| at(i).h), [40.0, 40.0, 40.0, 64.0]);
+                assert_eq!(blocks(&st, &v)[0].1.h, 40.0, "one height for the group");
+                assert_eq!(strip(&st, ctx), 64.0 + 8.0 + 4.0);
+                let (top, bottom) = if edge == Edge::Top { (8.0, 72.0) } else { (1008.0, 1072.0) };
+                assert!(v.iter().all(|(_, r)| r.y >= top && r.bottom() <= bottom), "{v:?}");
+                match vertical {
+                    Vertical::Top => assert_eq!(at(Island::Apps).y, top),
+                    Vertical::Center => assert_eq!(at(Island::Apps).cy(), at(Island::Status).cy()),
+                    Vertical::Bottom => assert_eq!(at(Island::Apps).bottom(), bottom),
+                }
+                // Maximised windows end where a flat bar begins, whatever the tiles are like and in both layouts.
+                let kept = reserved(&st, ctx);
+                assert_eq!(kept, 44.0);
+                st.filled.insert(ctx.monitor);
+                assert!(islands(&st, &sh, &mut ctx, None).iter().all(|(_, r)| r.h == 40.0));
+                assert_eq!(strip(&st, ctx), kept);
+                st.filled.clear();
+                st.cfg.arrange(Layout::Windows);
+                st.cfg.bar.geometry.height = 40;
+                assert_eq!(reserved(&st, ctx), kept);
+                // A tile that is switched off takes nothing.
+                st.cfg.arrange(Layout::Tiles);
+                st.cfg.bar.set_height(Island::Status, None);
+                st.cfg.bar.set_height(Island::Cpu, Some(72));
+                st.cfg.bar.hidden_widgets = vec![Island::Cpu];
+                assert_eq!(st.row_height(ctx.monitor), 40.0);
             }
         }
     }

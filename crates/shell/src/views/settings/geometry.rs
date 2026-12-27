@@ -65,6 +65,29 @@ pub(super) fn background(l: &mut List) {
         l.note(tr("Only for a bar that never hides and keeps its space."));
     }
 }
+/// One row for each tile on the bar, or for each group.
+fn heights(l: &mut List) {
+    let cfg = &l.ui.st.cfg;
+    let bar = &cfg.bar;
+    l.section(tr("Height of each tile"));
+    l.note(tr("Tiles in a group share one height. On a flat bar all are as high as the bar."));
+    let mut units: Vec<Vec<Island>> = vec![];
+    for i in bar.arranged(cfg.tray.align_right || bar.like_windows()) {
+        match units.last_mut() {
+            Some(u) if bar.same_group(u[0], i) => u.push(i),
+            _ => units.push(vec![i]),
+        }
+    }
+    for u in units {
+        let name = u.iter().map(|&i| tile(i).1).collect::<Vec<_>>().join(" + ");
+        let height = u.iter().map(|&i| bar.tile_height(i)).fold(0.0, f32::max);
+        let own = if bar.own_height(u[0]).is_some() { "" } else { tr("Automatic") };
+        l.adjust(&name, own, height as i32, Control::Tall(u[0]), " px");
+    }
+    if !bar.geometry.heights.is_empty() {
+        l.button(tr("Height of each tile"), "", tr("Reset"), Act::Set(Rc::new(|c| c.bar.geometry.heights.clear())));
+    }
+}
 pub(super) fn rows(l: &mut List) {
     let bar = &l.ui.st.cfg.bar;
     let g = &bar.geometry;
@@ -106,6 +129,9 @@ pub(super) fn rows(l: &mut List) {
                 (tr("Bottom"), g.vertical == Vertical::Bottom, vertical(Vertical::Bottom)),
             ],
         );
+    }
+    if g.shape == BarShape::Islands {
+        heights(l);
     }
     l.section(tr("Anchor"));
     for i in [Island::Pill, Island::Apps, Island::Tray, Island::Status] {

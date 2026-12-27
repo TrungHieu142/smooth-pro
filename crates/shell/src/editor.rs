@@ -112,6 +112,8 @@ pub enum Control {
     Width,
     Minimum(Island),
     Maximum(Island),
+    /// Of a tile and its group.
+    Tall(Island),
     Average,
     Quiet,
     Interval,
@@ -154,7 +156,7 @@ impl Control {
             Self::Saturation => (0, 200),
             Self::Reach => (4, 56),
             Self::Offset => (-16, 16),
-            Self::Height => (32, 72),
+            Self::Height | Self::Tall(_) => (32, 72),
             Self::Margin => (0, 40),
             Self::Padding => (0, 24),
             Self::IconGap => (2, 32),
@@ -245,6 +247,7 @@ impl Control {
                     map.remove(&i);
                 }
             }
+            Self::Tall(i) => c.bar.set_height(i, n),
             Self::Average => c.bar.widgets.average = n.unwrap_or(1),
             Self::Quiet => c.bar.widgets.quiet_kb = value.unwrap_or_default() as u16,
             Self::Interval => c.bar.widgets.interval = n.unwrap_or(2),

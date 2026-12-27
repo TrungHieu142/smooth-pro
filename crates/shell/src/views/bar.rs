@@ -58,10 +58,14 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let h = if i == Island::Pill { pill_height(st, ctx.monitor) } else { st.cfg.bar.height() };
+    let h = if i == Island::Pill { pill_height(st, ctx.monitor) } else { st.tile_height(ctx.monitor, i) };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
+}
+/// Two lines of text in the middle of a tile of any height.
+fn lines(r: Rect) -> (Rect, Rect) {
+    (rect(r.x, r.cy() - 17.0, r.w, 18.0), rect(r.x, r.cy(), r.w, 16.0))
 }
 pub fn pill_height(st: &State, monitor: isize) -> f32 {
     match st.pill() {
@@ -834,8 +838,9 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
                 if n > 1 {
                     return ui.text(&title, r, 13.0, 600, if waits { c.warn } else { c.text });
                 }
-                ui.text(&title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
-                ui.text(doing(a.phase), rect(r.x, 23.0, r.w, 16.0), 11.5, 400, if waits { c.warn } else { c.dim });
+                let (above, under) = lines(r);
+                ui.text(&title, above, 13.0, 600, c.text);
+                ui.text(doing(a.phase), under, 11.5, 400, if waits { c.warn } else { c.dim });
             });
             f.gap(18.0);
         }
@@ -865,7 +870,7 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             let shown = w.clamp(60.0, most);
             f.add(shown, |ui, r| {
                 let full = ui.p.measure(&t.title, 13.0, 600);
-                let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
+                let (title, artist) = if t.artist.is_empty() { (r, None) } else { (lines(r).0, Some(lines(r).1)) };
                 let style = Ui::style(13.0, 600, c.text, Align::Left);
                 if full > r.w && st.cfg.look.marquee && st.look.animations {
                     ui.out.marquee = Some((title, t.title.clone(), style));
@@ -929,8 +934,8 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             let w = f.sh.measure(&title, 12.5, 600, None).0.max(f.sh.measure(&body, 11.5, 400, None).0).clamp(112.0, 230.0).ceil() + 2.0;
             let w = f.ui.as_ref().map_or(w, |ui| w.min((ui.p.area().w - f.x - 42.0).max(112.0)));
             f.add(w, |ui, r| {
-                ui.text(&title, rect(r.x, 6.0, r.w, 18.0), 12.5, 600, c.text);
-                ui.text(&body, rect(r.x, 25.0, r.w, 16.0), 11.5, 400, c.dim);
+                ui.text(&title, rect(r.x, r.cy() - 19.0, r.w, 18.0), 12.5, 600, c.text);
+                ui.text(&body, rect(r.x, r.cy(), r.w, 16.0), 11.5, 400, c.dim);
             });
             f.gap(6.0);
             f.add(26.0, |ui, r| {
@@ -956,8 +961,9 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             let (title, sub) = (tr("Screenshot"), tr("Drag it anywhere"));
             let w = f.sh.measure(title, 13.0, 600, None).0.max(f.sh.measure(sub, 11.5, 400, None).0).ceil() + 2.0;
             f.add(w, |ui, r| {
-                ui.text(title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
-                ui.text(sub, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, c.dim);
+                let (above, under) = lines(r);
+                ui.text(title, above, 13.0, 600, c.text);
+                ui.text(sub, under, 11.5, 400, c.dim);
             });
             f.gap(20.0);
         }

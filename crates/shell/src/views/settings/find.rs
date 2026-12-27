@@ -64,6 +64,7 @@ fn results(query: &str) -> Vec<(Page, &'static str, Option<Island>)> {
         (Bar, "Order from left to right", "gộp nhóm khối ô group tiles merge thứ tự"),
         (Context, "Presentation mode", "trình chiếu chia sẻ riêng tư"),
         (Bar, "Bar layout", "bố cục kiểu windows 11 win11 mặc định kích thước khối layout size"),
+        (Bar, "Height of each tile", "chiều cao độ cao từng khối ô nhóm kích thước home tile group size"),
         (Bar, "Flat bar on the desktop", "nền trong suốt màu màn hình chính translucenttb transparent clear colour"),
         (Bar, "Flat bar under maximised windows", "nền màu đen phóng to toàn màn hình thanh taskbar translucenttb black fill"),
         (Context, "Screens", "màn hình monitor"),
