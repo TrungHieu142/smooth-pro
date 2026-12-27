@@ -454,7 +454,8 @@ fn days(ui: &mut Ui, a: &mut Rect, full: bool, roomy: bool) {
     let mut line = a.cut_top(FOOT);
     line.cut_top(4.0);
     let (glyph, label) = if full { (g::UP, tr("Show one week")) } else { (g::DOWN, tr("Whole month")) };
-    let s = ui.icon_button(line.cut_right(32.0).center(32.0, 24.0), glyph, label, Act::Month);
+    // One name for both, so that the keyboard finds it again.
+    let s = ui.icon_button(line.cut_right(32.0).center(32.0, 24.0), glyph, tr("Whole month"), Act::Month);
     s.role = Role::Toggle(full);
     s.tip = Some(label.into());
     if lunar {

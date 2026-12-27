@@ -1410,8 +1410,12 @@ impl App {
                 }
             }
         } else if let Some((w, slot, p)) = self.focus {
-            let there = self.index(w).is_some_and(|n| self.screens[n].spot(slot, p).is_some());
-            self.show_focus(there.then_some((w, slot, p)));
+            let there = self.index(w).and_then(|n| self.screens[n].surface(slot)).and_then(|s| {
+                let all: Vec<(Place, &str)> = s.page.order().into_iter().filter_map(|p| Some((p, s.page.spot(p)?.label.as_str()))).collect();
+                same_place(&self.focus_name, p, &all)
+            });
+            let there = there.or_else(|| self.index(w).filter(|n| self.screens[*n].spot(slot, p).is_some()).map(|_| p));
+            self.show_focus(there.map(|p| (w, slot, p)));
         }
         if let (Some((w, x, y)), Grab::None) = (self.pointer, &self.grab) {
             if let Some(n) = self.index(w) {
@@ -1678,10 +1682,28 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
     }
 }
 
+/// Where the control with this name has got to after a redraw gave places new numbers: the nearest one.
+/// `None` when no control has the name any more, as when its text says something new.
+fn same_place(name: &str, at: Place, all: &[(Place, &str)]) -> Option<Place> {
+    let far = |p: Place| match (p, at) {
+        (Place::Body(a), Place::Body(b)) | (Place::Chrome(a), Place::Chrome(b)) => a.abs_diff(b),
+        _ => usize::MAX,
+    };
+    all.iter().filter(|(_, l)| !name.is_empty() && *l == name).map(|(p, _)| *p).min_by_key(|p| far(*p))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn focus_follows_its_control() {
+        let all = [(Place::Chrome(0), "Close"), (Place::Body(0), "Later"), (Place::Body(1), "Whole month"), (Place::Body(2), "Dismiss"), (Place::Body(4), "Dismiss")];
+        assert!(same_place("Whole month", Place::Body(45), &all) == Some(Place::Body(1)));
+        assert!(same_place("Dismiss", Place::Body(4), &all) == Some(Place::Body(4)));
+        assert!(same_place("Pause", Place::Body(0), &all).is_none());
+        assert!(same_place("", Place::Body(0), &all).is_none());
+    }
     #[test]
     fn win_b_skips_controls_and_hidden_icons() {
         let controls = [(Place::Chrome(0), &Act::Wifi(true))];
