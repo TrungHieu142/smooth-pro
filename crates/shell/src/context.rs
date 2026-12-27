@@ -67,7 +67,9 @@ impl State {
     }
     /// The space between the bar and the edge of the screen. Nothing is seen of it on a black strip.
     pub fn below(&self, id: isize) -> f32 {
-        if self.fills(id) {
+        let g = &self.cfg.bar.geometry;
+        let flush = g.edge_to_edge && g.shape != smooth_core::config::BarShape::Islands;
+        if flush || self.fills(id) {
             0.0
         } else {
             self.margin(id)

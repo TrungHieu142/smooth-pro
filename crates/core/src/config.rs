@@ -259,6 +259,10 @@ pub struct Bar {
 pub struct Geometry {
     pub shape: BarShape,
     pub stretch: bool,
+    /// Make a joined bar background reach all four screen edges.
+    pub edge_to_edge: bool,
+    /// Remove the rounded ends from a joined bar background.
+    pub square_corners: bool,
     pub wrap_widgets: bool,
     pub height: u8,
     pub margin: u8,
@@ -284,6 +288,8 @@ impl Default for Geometry {
         Self {
             shape: BarShape::Islands,
             stretch: false,
+            edge_to_edge: false,
+            square_corners: false,
             wrap_widgets: false,
             height: 40,
             margin: 8,

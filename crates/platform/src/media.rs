@@ -74,6 +74,8 @@ pub enum Cmd {
     Seek(f64),
     /// Follow the next app that has something to play.
     Other,
+    /// Follow the Spotify session when it is available.
+    Spotify,
     Players,
     Preview(u64, Button),
 }
@@ -84,6 +86,11 @@ pub enum Button {
     Play,
     Pause,
     Next,
+}
+
+/// Whether a Windows media session belongs to Spotify.
+pub fn is_spotify(app: &str) -> bool {
+    app.to_ascii_lowercase().contains("spotify")
 }
 
 /// Window previews need only the transport state, even for players that are not current.
@@ -284,7 +291,10 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 let at = watch.as_ref().and_then(|w| all.iter().position(|s| name(s) == name(&w.session))).unwrap_or(0);
                 picked = Some(name(&all[(at + 1) % all.len()]));
             }
-            if matches!(cmd, Cmd::Sessions | Cmd::Other) || watch.is_none() {
+            if cmd == Cmd::Spotify {
+                picked = all.iter().find(|s| is_spotify(&name(s))).map(name);
+            }
+            if matches!(cmd, Cmd::Sessions | Cmd::Other | Cmd::Spotify) || watch.is_none() {
                 let chosen = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| m.GetCurrentSession().ok());
                 let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);
                 if !same {

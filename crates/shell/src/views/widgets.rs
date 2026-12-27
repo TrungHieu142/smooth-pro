@@ -142,7 +142,12 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Github => github(ui, a),
         Island::Timer => super::home::timer(ui, a),
         Island::Media if st.track.is_some() && !st.cfg.context.presentation => super::home::media(ui, a),
-        Island::Media => ui.center(tr("Nothing playing"), a, 13.0, 400, c.dim),
+        Island::Media => {
+            let foot = a.cut_bottom(36.0);
+            a.cut_bottom(10.0);
+            ui.center(tr("Nothing playing"), a, 13.0, 400, c.dim);
+            ui.button(foot, Some(g::PLAY), tr("Open Spotify"), Kind::Normal, Act::Url("spotify:".into()));
+        }
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");

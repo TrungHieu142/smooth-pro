@@ -49,6 +49,8 @@ pub(super) fn rows(l: &mut List) {
     );
     if g.shape != BarShape::Islands {
         l.toggle(tr("Full-width background"), tr("Panels open above the joined bar"), g.stretch, |c| c.bar.geometry.stretch ^= true);
+        l.toggle(tr("Touch screen edges"), tr("Remove the gap around the joined bar"), g.edge_to_edge, |c| c.bar.geometry.edge_to_edge ^= true);
+        l.toggle(tr("Square corners"), tr("Remove rounded corners from the joined bar"), g.square_corners, |c| c.bar.geometry.square_corners ^= true);
     }
     let active = format!("{}  ·  {} px", tr("Effective height"), bar.height());
     l.adjust(tr("Bar height"), &active, g.height.into(), Control::Height, " px");

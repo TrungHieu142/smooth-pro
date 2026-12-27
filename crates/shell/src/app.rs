@@ -107,6 +107,8 @@ struct TrayMenu {
 const GIVE_BACK: u32 = 3;
 /// How long a login code is offered.
 const CODE: Duration = Duration::from_secs(45);
+/// Avoid entering or leaving Game mode during a transient fullscreen transition.
+const GAME_SETTLE: Duration = Duration::from_millis(300);
 /// How often to look for a new version, in milliseconds.
 const LOOK: u64 = 6 * 60 * 60_000;
 
@@ -205,6 +207,7 @@ pub struct App {
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
     pub game: bool,
+    game_candidate: Option<(bool, Instant)>,
     visible: bool,
     /// To how many bands.
     listening: usize,
@@ -320,6 +323,7 @@ impl App {
             reached: vec![],
             revealed: None,
             game: false,
+            game_candidate: None,
             visible: true,
             listening: 0,
             used: (String::new(), util::now()),
@@ -664,7 +668,7 @@ impl App {
                 if self.visible && !self.game {
                     self.refresh_keyboard(false);
                 }
-                self.after(Tick::Look, 2000);
+                self.after(Tick::Look, if self.game { 500 } else { 2000 });
             }
             Tick::Cover => taskbar::cover(),
             Tick::Tip => self.show_tip(),
@@ -1071,7 +1075,12 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
-            Msg::Windows(wins::Change::Foreground) => self.tray_foreground(false),
+            Msg::Windows(wins::Change::Foreground) => {
+                self.tray_foreground(false);
+                if self.game {
+                    self.after(Tick::Look, 0);
+                }
+            }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Taskbar) => {
                 if !self.run.trial {
@@ -1575,18 +1584,33 @@ impl App {
             self.st.pending_max = maximized;
             self.later(Tick::Maximized, 350);
         }
-        let game = self.st.cfg.games.step_aside && !covered.is_empty() && {
+        let detected_game = self.st.cfg.games.step_aside && !covered.is_empty() && {
             let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
-            let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
+            let known = wins::likely_game_path(&exe) || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
             wins::fullscreen(front).is_some() && known || wins::game_running()
+        };
+        let candidate = self.game_candidate;
+        let game = if detected_game == self.game {
+            self.game_candidate = None;
+            self.game
+        } else if candidate.is_some_and(|(value, started)| value == detected_game && started.elapsed() >= GAME_SETTLE) {
+            self.game_candidate = None;
+            detected_game
+        } else {
+            if candidate.is_none_or(|(value, _)| value != detected_game) {
+                self.game_candidate = Some((detected_game, Instant::now()));
+            }
+            self.game
         };
         if game != self.game {
             self.game = game;
             if game {
                 self.close(false);
+                self.pause_game_work();
                 keys::stop();
             } else {
                 self.take_over();
+                self.resume_game_work();
             }
             for s in self.screens.iter().filter(|s| !s.is_desk()) {
                 s.vanish(game);
@@ -1605,6 +1629,34 @@ impl App {
         }
         self.covered = covered;
         self.aside();
+    }
+
+    /// Suspend work that has no visible value while a game owns the screen.
+    fn pause_game_work(&mut self) {
+        for tick in [Tick::Stats, Tick::TrayClock, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Update] {
+            self.cancel(tick);
+        }
+    }
+
+    /// Refresh paused data shortly after the game gives the desktop back.
+    fn resume_game_work(&mut self) {
+        if self.st.cfg.weather.town.is_some() {
+            self.after(Tick::Weather, 1000);
+        }
+        if !self.st.cfg.feeds.calendars.is_empty() {
+            self.after(Tick::Calendars, 1000);
+        }
+        if !self.st.cfg.feeds.github.is_empty() {
+            self.after(Tick::Github, 1000);
+        }
+        if self.st.cfg.alerts.agents != Agents::Off {
+            self.after(Tick::Agents, 1000);
+        }
+        if self.st.cfg.general.updates {
+            self.after(Tick::Update, 1000);
+        }
+        self.after(Tick::Limits, 1000);
+        self.demand();
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
@@ -1872,7 +1924,9 @@ impl App {
                 }
                 self.st.color_fields();
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::HomeText, &c.bar.home_tile.text), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                let game_paths = c.games.exes.join("; ");
+                for (f, t) in [(Field::Name, &c.general.name), (Field::HomeText, &c.bar.home_tile.text), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::GamePaths, &game_paths)]
+                {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 if let Some(k) = self.st.editing_button.as_ref() {
@@ -2031,6 +2085,16 @@ impl App {
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
+                if let Some(id) = self.st.toast.as_ref().map(|t| t.note.id).filter(|id| *id != 0) {
+                    match self.st.notes.iter().find(|n| n.id == id).cloned() {
+                        Some(note) => {
+                            if let Some(toast) = &mut self.st.toast {
+                                toast.note = note;
+                            }
+                        }
+                        None => self.st.toast = None,
+                    }
+                }
                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
                 for n in fresh.into_iter().rev() {
                     self.toast(n);
@@ -2459,7 +2523,7 @@ impl App {
         if screens_changed || was.bar.geometry != now.bar.geometry || was.bar.icon_size != now.bar.icon_size {
             self.reserve();
         }
-        if was.bar.geometry.shape != now.bar.geometry.shape {
+        if was.bar.geometry != now.bar.geometry {
             self.after(Tick::Restyle, 0);
         }
         if was.bar.buttons.zoom != now.bar.buttons.zoom

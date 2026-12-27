@@ -433,7 +433,7 @@ impl Overlay {
         let (glass, layer) = self.rail.as_ref().unwrap();
         if self.rail_at.as_ref() != Some(&at) {
             let r = at.0;
-            let radius = st.finish(smooth_core::appearance::Scope::Taskbar, self.m.id).radius.map_or(r.h / 2.0, |v| (v as f32).min(r.h / 2.0));
+            let radius = if g.square_corners { 0.0 } else { st.finish(smooth_core::appearance::Scope::Taskbar, self.m.id).radius.map_or(r.h / 2.0, |v| (v as f32).min(r.h / 2.0)) };
             let size = px(r, self.scale);
             glass.move_to(Shape { rect: size, radius: radius * self.scale }, if new { None } else { motion.follow() })?;
             if !at.1.is_empty() {

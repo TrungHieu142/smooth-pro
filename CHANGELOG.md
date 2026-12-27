@@ -1,5 +1,77 @@
 # Changes
 
+## 1.0.5 — Smooth Pro Taskbar shape hotfix
+
+### English
+
+- Apply Taskbar geometry changes immediately, including `Square corners` and `Touch screen edges`.
+
+### Tiếng Việt
+
+- Áp dụng ngay thay đổi hình dáng Taskbar, bao gồm `Square corners` và `Touch screen edges`.
+
+## 1.0.4 — Smooth Pro Taskbar shape update
+
+### English
+
+- Added **Touch screen edges** for joined and divider bars to remove the visible gap around the Taskbar background.
+- Added **Square corners** to remove rounded corners from joined and divider bars.
+- Kept the existing Edge margin behaviour as the default for older configurations.
+
+### Tiếng Việt
+
+- Thêm **Touch screen edges** cho `Thanh liền` và `Có vạch` để bỏ khoảng hở quanh nền Taskbar.
+- Thêm **Square corners** để bỏ bo góc cho `Thanh liền` và `Có vạch`.
+- Giữ nguyên cách hoạt động của `Edge margin` làm mặc định để tương thích cấu hình cũ.
+
+## 1.0.3 — Smooth Pro notification update
+
+### English
+
+- Reduced the notification Toast height and width so it stays aligned with the Taskbar.
+- Compact long notification titles and bodies with a Unicode-safe ellipsis.
+- Re-read notification payloads when Windows updates an existing notification ID.
+- Synchronize the visible Toast when its notification changes or is dismissed.
+
+### Tiếng Việt
+
+- Giảm chiều cao và chiều rộng Toast để đồng bộ với Taskbar.
+- Rút gọn title và body dài bằng dấu ba chấm an toàn với Unicode.
+- Đọc lại nội dung khi Windows cập nhật notification cùng ID.
+- Đồng bộ Toast đang hiển thị khi notification thay đổi hoặc bị dismiss.
+
+## 1.0.2 — Smooth Pro Spotify media update
+
+### English
+
+- Added Spotify launch and search shortcuts. Type `Spotify` to open the app or `spotify <query>` to search music from Start.
+- Added a direct **Open Spotify** action to the empty Music widget.
+- Added a **Switch to Spotify** action when Spotify and another media player have active Windows media sessions.
+- Kept Play, Pause, Previous, Next and seek controls connected through Windows Media Session.
+
+### Tiếng Việt
+
+- Thêm shortcut mở và tìm kiếm Spotify. Nhập `Spotify` để mở app hoặc `spotify <nội dung>` để tìm nhạc từ Start.
+- Thêm nút **Open Spotify** trong Music widget khi chưa có bài đang phát.
+- Thêm nút **Switch to Spotify** khi Spotify và player khác cùng có Windows media session.
+- Giữ các nút Play, Pause, Previous, Next và tua nhạc qua Windows Media Session.
+
+## 1.0.1 — Smooth Pro Game mode update
+
+### English
+
+- Improved Game mode detection for common Steam, Epic Games, GOG, Ubisoft, Riot, EA, Rockstar, Xbox Games, Minecraft Launcher and Battle.net paths.
+- Added a short transition debounce to prevent Taskbar flicker during fullscreen changes and Alt+Tab.
+- Paused unnecessary background work while a game owns the fullscreen display and resumed it when the desktop returns.
+- Added **Settings → General → Game mode → Extra game executables** for custom `.exe` names or paths.
+
+### Tiếng Việt
+
+- Cải thiện nhận diện Game mode cho các đường dẫn phổ biến của Steam, Epic Games, GOG, Ubisoft, Riot, EA, Rockstar, Xbox Games, Minecraft Launcher và Battle.net.
+- Thêm khoảng ổn định ngắn để tránh Taskbar nhấp nháy khi đổi fullscreen hoặc Alt+Tab.
+- Tạm dừng tác vụ nền không cần thiết khi game chiếm fullscreen và khôi phục khi quay lại desktop.
+- Thêm **Settings → General → Game mode → Extra game executables** để nhập tên hoặc đường dẫn `.exe` tùy chọn.
+
 ## 1.0.0 — Smooth Pro
 
 ### English

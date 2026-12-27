@@ -446,6 +446,27 @@ pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> 
 pub fn game_running() -> bool {
     unsafe { SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN) }
 }
+
+/// Whether an executable path looks like it belongs to a common game library.
+/// Windows may not have added a newly installed game to GameConfigStore yet.
+pub fn likely_game_path(exe: &str) -> bool {
+    let exe = exe.replace('/', "\\").to_lowercase();
+    [
+        "\\steamapps\\common\\",
+        "\\epic games\\",
+        "\\gog galaxy\\games\\",
+        "\\ubisoft game launcher\\games\\",
+        "\\riot games\\",
+        "\\ea games\\",
+        "\\rockstar games\\",
+        "\\xboxgames\\",
+        "\\minecraft launcher\\",
+        "\\battlenet\\",
+    ]
+    .iter()
+    .any(|root| exe.contains(root))
+}
+
 /// Windows keeps a list of the games it has seen, for its Game Bar and Game Mode. It knows those that come from no shop
 /// and those that fill the screen with an ordinary window. `exe` is a full path in small letters.
 pub fn listed_game(exe: &str) -> bool {
@@ -606,6 +627,18 @@ mod tests {
     fn a_program_windows_never_saw_as_a_game_is_not_listed() {
         assert!(!listed_game(""));
         assert!(!listed_game(r"c:\windows\explorer.exe"));
+    }
+    #[test]
+    fn common_game_library_paths_are_recognised_without_registry_data() {
+        for path in [
+            r"C:\Games\Steam\steamapps\common\Example\example.exe",
+            r"C:\Program Files\Epic Games\Example\example.exe",
+            r"D:\Ubisoft Game Launcher\games\Example\example.exe",
+            r"C:\XboxGames\Example\Content\example.exe",
+        ] {
+            assert!(likely_game_path(path), "{path}");
+        }
+        assert!(!likely_game_path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"));
     }
     #[test]
     #[ignore = "needs a computer that has played something"]

@@ -419,12 +419,17 @@ impl App {
                 self.expect();
                 self.close(false);
                 let shot = u.starts_with("ms-screenclip:");
+                let spotify = u.starts_with("spotify:");
                 util::thread("open", move || {
                     if shot {
                         // Our own panel should not be in the picture.
                         std::thread::sleep(Duration::from_millis(350));
                     }
-                    util::open(&u);
+                    if spotify {
+                        util::open_spotify(&u);
+                    } else {
+                        util::open(&u);
+                    }
                 });
             }
             Act::Reveal(p) => {
@@ -721,6 +726,7 @@ impl App {
             | Field::Alias
             | Field::BadgeColor
             | Field::FolderName
+            | Field::GamePaths
             | Field::Font
             | Field::Github => self.set_field(None),
         }
@@ -785,6 +791,10 @@ impl App {
                 });
             }
             Field::Font => self.set(|c| c.look.font = t),
+            Field::GamePaths => {
+                let paths = t.split([';', '\n', '\r']).map(|path| path.trim().trim_matches('"').replace('/', "\\").to_lowercase()).filter(|path| !path.is_empty()).take(32).collect();
+                self.set(|c| c.games.exes = paths);
+            }
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

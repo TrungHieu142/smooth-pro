@@ -365,7 +365,8 @@ pub fn rail(st: &State, ctx: Ctx, places: &[(Island, Rect)]) -> (Rect, Vec<f32>)
     let g = &st.cfg.bar.geometry;
     let first = places[0].1;
     let last = places.last().unwrap().1;
-    let (x, w) = if g.stretch { (0.0, ctx.w) } else { (first.x, last.right() - first.x) };
+    let edge_to_edge = g.edge_to_edge && g.shape != smooth_core::config::BarShape::Islands;
+    let (x, w) = if g.stretch || edge_to_edge { (0.0, ctx.w) } else { (first.x, last.right() - first.x) };
     let h = st.cfg.bar.height();
     let y = if st.edge(ctx.monitor) == Edge::Top { st.below(ctx.monitor) } else { ctx.h - st.below(ctx.monitor) - h };
     // None within a group.
@@ -417,6 +418,23 @@ mod tests {
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
+    }
+
+    #[test]
+    fn joined_rail_can_touch_screen_edges() {
+        use smooth_core::config::BarShape;
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.geometry.shape = BarShape::Joined;
+        st.cfg.bar.geometry.stretch = false;
+        let places = vec![(Island::Apps, rect(120.0, 1040.0, 240.0, 40.0)), (Island::Status, rect(600.0, 1040.0, 120.0, 40.0))];
+
+        let ordinary = rail(&st, ctx, &places).0;
+        assert_eq!((ordinary.x, ordinary.w, ordinary.y), (120.0, 600.0, 1032.0));
+
+        st.cfg.bar.geometry.edge_to_edge = true;
+        let flush = rail(&st, ctx, &places).0;
+        assert_eq!((flush.x, flush.w, flush.y), (0.0, 1920.0, 1040.0));
+        assert_eq!(strip(&st, ctx), st.cfg.bar.home_height() + 4.0);
     }
     #[test]
     fn physical_margins_match_on_fractional_dpi_and_widget_overflow() {

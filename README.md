@@ -7,8 +7,8 @@
 Smooth Pro takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
-> **State: 0.5, early.** It runs, and it is careful with your taskbar, but it is young, so expect
-> rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
+> **State: 1.0, maintenance release.** Smooth Pro runs beside the normal taskbar with `smooth --try`
+> and includes configurable Game mode, Spotify media controls, Taskbar layout and appearance controls.
 
 ## Smooth Pro / Smooth Pro (English first)
 

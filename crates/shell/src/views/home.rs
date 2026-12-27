@@ -144,6 +144,16 @@ pub(super) fn media(ui: &mut Ui, r: Rect) {
     }
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
+    if st.players.iter().any(|p| smooth_platform::media::is_spotify(&p.app)) {
+        let b = top.cut_right(30.0);
+        let spotify = smooth_platform::media::is_spotify(&t.app);
+        ui.icon_button(
+            rect(b.x, b.y, 28.0, 28.0),
+            g::PLAY,
+            if spotify { tr("Open Spotify") } else { tr("Switch to Spotify") },
+            if spotify { Act::Url("spotify:".into()) } else { Act::Media(smooth_platform::media::Cmd::Spotify) },
+        );
+    }
     if t.sources > 1 {
         let b = top.cut_right(30.0);
         ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));

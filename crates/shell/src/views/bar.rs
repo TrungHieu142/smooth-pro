@@ -23,6 +23,7 @@ const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
+const TOAST_MAX_CHARS: usize = 64;
 
 /// Lays things out from left to right. Without a painter it only measures.
 pub(super) struct Flow<'u, 'a, 'p> {
@@ -64,9 +65,18 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
 }
 pub fn pill_height(st: &State, monitor: isize) -> f32 {
     match st.pill() {
-        Pill::Toast => st.home_height(monitor).max(62.0),
+        Pill::Toast => st.home_height(monitor).max(50.0),
         _ => st.home_height(monitor),
     }
+}
+
+fn compact(s: &str, max: usize) -> String {
+    let s = s.trim();
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let take = max.saturating_sub(1);
+    format!("{}…", s.chars().take(take).collect::<String>())
 }
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
@@ -904,26 +914,28 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
         }
         Pill::Toast => {
             let Some(Toast { note: n, .. }) = &st.toast else { return };
-            f.gap(16.0);
-            f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
-                _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
-                Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
-                None if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
-                None => ui.p.icon(g::BELL, r, 20.0, c.dim),
+            f.gap(10.0);
+            f.add(28.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
+                _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(28.0, 28.0)),
+                Some(picked) => ui.p.fill(r.center(26.0, 26.0), 8.0, picked),
+                None if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(24.0, 24.0)),
+                None => ui.p.icon(g::BELL, r, 18.0, c.dim),
             });
-            f.gap(13.0);
-            let body = n.body.replace('\n', " · ");
-            let w = f.sh.measure(&n.title, 13.5, 600, None).0.max(f.sh.measure(&body, 12.5, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
-            let w = f.ui.as_ref().map_or(w, |ui| w.min(ui.p.area().w - f.x - 50.0));
+            f.gap(10.0);
+            let title = compact(if n.title.is_empty() { &n.app } else { &n.title }, TOAST_MAX_CHARS);
+            let body_text = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " · ") };
+            let body = compact(&body_text, TOAST_MAX_CHARS);
+            let w = f.sh.measure(&title, 12.5, 600, None).0.max(f.sh.measure(&body, 11.5, 400, None).0).clamp(112.0, 230.0).ceil() + 2.0;
+            let w = f.ui.as_ref().map_or(w, |ui| w.min((ui.p.area().w - f.x - 42.0).max(112.0)));
             f.add(w, |ui, r| {
-                ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
-                ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
+                ui.text(&title, rect(r.x, 6.0, r.w, 18.0), 12.5, 600, c.text);
+                ui.text(&body, rect(r.x, 25.0, r.w, 16.0), 11.5, 400, c.dim);
+            });
+            f.gap(6.0);
+            f.add(26.0, |ui, r| {
+                ui.icon_button(r.center(26.0, 26.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
             });
             f.gap(8.0);
-            f.add(30.0, |ui, r| {
-                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
-            });
-            f.gap(12.0);
         }
         Pill::Shot => {
             let Some((shot, item, place)) = st.shot.and_then(|s| Some((s, st.stash.get(s.id)?, shot_place(st)?))) else { return };
@@ -1050,5 +1062,11 @@ mod tests {
         assert_eq!(super::spaced("482913"), "482 913");
         assert_eq!(super::spaced("1234"), "1234");
         assert_eq!(super::spaced("AB-12-CD"), "AB-12-CD");
+    }
+    #[test]
+    fn toast_text_is_compact_and_unicode_safe() {
+        assert_eq!(super::compact("short", 10), "short");
+        assert_eq!(super::compact("0123456789ABC", 10), "012345678…");
+        assert_eq!(super::compact("Tiếng Việt rất dài", 10), "Tiếng Việ…");
     }
 }

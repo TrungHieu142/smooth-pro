@@ -75,7 +75,6 @@ pub(super) fn rows(l: &mut List) {
     }
     l.toggle(tr("Wallpaper on battery"), "", r.battery_wallpaper, |c| c.context.battery_wallpaper ^= true);
     l.toggle(tr("Disable magnification on battery"), "", r.battery_calm, |c| c.context.battery_calm ^= true);
-    l.toggle(tr("Step aside for games"), "", cfg.games.step_aside, |c| c.games.step_aside ^= true);
     screens(l);
     l.section(tr("Shortcuts"));
     l.note(tr("Ctrl + Alt + a number. 0 turns the shortcut off."));

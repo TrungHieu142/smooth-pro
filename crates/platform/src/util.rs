@@ -275,6 +275,14 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
 pub fn open(target: &str) -> bool {
     run(target, "", false)
 }
+/// Prefer the Spotify desktop URI and keep the web player as a fallback.
+pub fn open_spotify(uri: &str) -> bool {
+    if open(uri) {
+        return true;
+    }
+    let fallback = uri.strip_prefix("spotify:search:").map_or_else(|| "https://open.spotify.com/".to_string(), |query| format!("https://open.spotify.com/search/{query}"));
+    open(&fallback)
+}
 pub fn run(target: &str, args: &str, admin: bool) -> bool {
     let dir = std::path::Path::new(target).parent().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     unsafe {

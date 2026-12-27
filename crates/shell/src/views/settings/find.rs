@@ -40,6 +40,8 @@ fn results(query: &str) -> Vec<(Page, &'static str, Option<Island>)> {
         (Bar, "System tray", "khay hệ thống ghim phải"),
         (Bar, "Second row for widgets", "hai hàng 2 dòng xuống dòng wrap"),
         (Bar, "Taskbar style", "thanh liền ngăn vạch ô rời"),
+        (Bar, "Touch screen edges", "sát mép màn hình không hở edge to edge"),
+        (Bar, "Square corners", "góc vuông bỏ bo góc không tròn"),
         (Bar, "Space between tiles", "khoảng cách nút"),
         (Bar, "Lock dragging on the taskbar", "kéo thả thứ tự sắp xếp order drag"),
         (Bar, "Place on the screen", "cạnh trên dưới top bottom"),
