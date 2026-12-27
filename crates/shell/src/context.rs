@@ -67,20 +67,24 @@ impl State {
     }
     /// The space between the bar and the edge of the screen. Nothing is seen of it on a flat bar.
     pub fn below(&self, id: isize) -> f32 {
-        let g = &self.cfg.bar.geometry;
-        let flush = g.edge_to_edge && g.shape != smooth_core::config::BarShape::Islands;
-        if flush {
-            0.0
-        } else if self.cfg.bar.like_windows() {
-            // In every state: nothing moves when a window is maximised.
-            2.0
-        } else if self.fills(id) {
-            0.0
+        let low = self.low_below();
+        if low == 0.0 || self.cfg.bar.like_windows() || self.fills(id) {
+            // With Windows' places in every state: nothing moves when a window is maximised.
+            low
         } else {
             self.margin(id)
         }
     }
-    /// The height of the row with the Home tile. That one is a little taller than the others, but less so on a black strip.
+    /// The same on a flat bar, which is equally high in both layouts.
+    pub fn low_below(&self) -> f32 {
+        let g = &self.cfg.bar.geometry;
+        if g.edge_to_edge && g.shape != smooth_core::config::BarShape::Islands {
+            0.0
+        } else {
+            2.0
+        }
+    }
+    /// The height of the row with the Home tile. That one is a little taller than the others, but not on a flat bar.
     pub fn home_height(&self, id: isize) -> f32 {
         if self.fills(id) {
             self.low_home_height()
@@ -89,7 +93,7 @@ impl State {
         }
     }
     pub fn low_home_height(&self) -> f32 {
-        self.cfg.bar.home_height().min(self.cfg.bar.height() + 4.0)
+        self.cfg.bar.height()
     }
     pub fn gap(&self, id: isize) -> f32 {
         self.display(id).and_then(|d| d.gap).unwrap_or(self.cfg.bar.spacing) as f32

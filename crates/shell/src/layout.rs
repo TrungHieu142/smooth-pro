@@ -27,7 +27,7 @@ pub fn strip(st: &State, ctx: Ctx) -> f32 {
 /// otherwise a window would end at the high bar first and be resized again a moment later.
 pub fn reserved(st: &State, ctx: Ctx) -> f32 {
     if st.cfg.context.fills(&st.cfg.bar) && !st.cfg.bar.like_windows() {
-        st.low_home_height() + second(st, ctx)
+        st.low_home_height() + st.low_below() + LOW_OVER + second(st, ctx)
     } else {
         strip(st, ctx)
     }
@@ -39,12 +39,12 @@ fn second(st: &State, ctx: Ctx) -> f32 {
         st.cfg.bar.height() + st.gap(ctx.monitor)
     }
 }
+/// The air above what is on a flat bar.
+const LOW_OVER: f32 = 2.0;
 /// Part of the strip: the air between the bar and the windows above it.
 fn over(st: &State, monitor: isize) -> f32 {
-    if st.cfg.bar.like_windows() {
-        2.0
-    } else if st.fills(monitor) {
-        0.0
+    if st.cfg.bar.like_windows() || st.fills(monitor) {
+        LOW_OVER
     } else {
         4.0
     }
@@ -906,6 +906,25 @@ mod tests {
                 if flat || maximised {
                     assert_eq!(seen.get_or_insert_with(|| v.clone()), &v);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_flat_bar_is_equally_high_in_both_layouts() {
+        use smooth_core::config::{BarShape, Layout};
+        for shape in [BarShape::Islands, BarShape::Joined] {
+            for (flat, edge_to_edge, icon) in [(true, false, 26.0), (false, false, 26.0), (true, true, 26.0), (true, false, 40.0)] {
+                let (mut ctx, mut st) = screen(1536.0, 864.0);
+                (st.cfg.bar.geometry.shape, st.cfg.bar.geometry.edge_to_edge, st.cfg.bar.icon_size) = (shape, edge_to_edge, icon);
+                (st.cfg.context.fill, st.cfg.context.flat) = (true, flat);
+                st.cfg.bar.arrange(Layout::Windows);
+                let windows = reserved(&st, ctx);
+                st.cfg.bar.arrange(Layout::Tiles);
+                assert_eq!(windows, reserved(&st, ctx), "{shape:?} {flat} {edge_to_edge} {icon}");
+                st.filled.insert(ctx.monitor);
+                islands(&st, &shared(), &mut ctx, None);
+                assert_eq!(windows, strip(&st, ctx));
             }
         }
     }

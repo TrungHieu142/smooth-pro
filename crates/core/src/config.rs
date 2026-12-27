@@ -295,20 +295,22 @@ pub enum Layout {
     /// As in Windows 11: 48 px from the edge of the screen, the apps in the middle, the others at both ends.
     Windows,
 }
-/// What a layout decides about, kept while the other one is in use.
+/// What a layout decides about, kept while the other one is in use. The height is not among it: if it changed with the
+/// layout, every maximised window would have to be resized.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sizes {
     layout: Layout,
     alignment: Alignment,
     center_apps: bool,
     icon_size: f32,
-    height: u8,
     icon_gap: u8,
     start_size: u8,
     offset: i16,
     apps_at: u8,
 }
 impl Sizes {
+    /// With the air around it 48 px, as high as the taskbar of Windows 11.
+    const HEIGHT: u8 = 44;
     fn of(b: &Bar) -> Self {
         let g = &b.geometry;
         Self {
@@ -316,7 +318,6 @@ impl Sizes {
             alignment: b.alignment,
             center_apps: b.center_apps,
             icon_size: b.icon_size,
-            height: g.height,
             icon_gap: g.icon_gap,
             start_size: g.start_size,
             offset: g.offset,
@@ -327,14 +328,18 @@ impl Sizes {
         let bar = Self::of(&Bar::default());
         match layout {
             Layout::Tiles => bar,
-            Layout::Windows => Self { layout, center_apps: true, icon_size: 24.0, height: 44, icon_gap: 16, start_size: 24, ..bar },
+            Layout::Windows => Self { layout, center_apps: true, icon_size: 24.0, icon_gap: 16, start_size: 24, ..bar },
         }
     }
     fn put(&self, b: &mut Bar) {
         (b.alignment, b.center_apps, b.icon_size) = (self.alignment, self.center_apps, self.icon_size);
         let g = &mut b.geometry;
-        (g.layout, g.height, g.icon_gap, g.start_size) = (self.layout, self.height, self.icon_gap, self.start_size);
+        (g.layout, g.icon_gap, g.start_size) = (self.layout, self.icon_gap, self.start_size);
         (g.offset, g.apps_at) = (self.offset, self.apps_at);
+    }
+    /// The least height for icons of this size.
+    fn needs(&self) -> f32 {
+        (self.icon_size + 8.0).max(self.start_size as f32 + 6.0)
     }
 }
 
@@ -633,7 +638,9 @@ impl Bar {
     pub const SPACING_MAX: u8 = 20;
 
     pub fn height(&self) -> f32 {
-        (self.geometry.height as f32).max(self.icon_size + 8.0).max(self.geometry.start_size as f32 + 6.0)
+        // The other layout has a say, too, so that both are equally high.
+        let other = self.kept.as_ref().map_or(0.0, Sizes::needs);
+        (self.geometry.height as f32).max(self.icon_size + 8.0).max(self.geometry.start_size as f32 + 6.0).max(other)
     }
     pub fn home_height(&self) -> f32 {
         self.height() + if self.geometry.shape == BarShape::Islands && !self.like_windows() { 6.0 } else { 0.0 }
@@ -641,17 +648,23 @@ impl Bar {
     pub fn like_windows(&self) -> bool {
         self.geometry.layout == Layout::Windows
     }
-    /// Change the layout. Each remembers its own sizes.
+    /// Change the layout. Each remembers its own sizes, but the bar stays as high as it is. Only the first time it becomes
+    /// as high as the taskbar of Windows 11, for both.
     pub fn arrange(&mut self, layout: Layout) {
         if self.geometry.layout != layout {
             let now = Sizes::of(self);
-            self.kept.take().filter(|k| k.layout == layout).unwrap_or_else(|| Sizes::usual(layout)).put(self);
+            let kept = self.kept.take().filter(|k| k.layout == layout);
+            if kept.is_none() {
+                self.geometry.height = Sizes::HEIGHT;
+            }
+            kept.unwrap_or_else(|| Sizes::usual(layout)).put(self);
             self.kept = Some(now);
         }
     }
     /// The sizes this layout starts with.
     pub fn reset_sizes(&mut self) {
         Sizes::usual(self.geometry.layout).put(self);
+        self.geometry.height = if self.kept.is_some() || self.like_windows() { Sizes::HEIGHT } else { Geometry::default().height };
     }
     pub fn app_slot(&self) -> f32 {
         (self.icon_size.max(28.0) + self.geometry.icon_gap as f32).max(32.0)
@@ -1343,11 +1356,21 @@ mod tests {
         c.bar.geometry.icon_gap = 12;
         c = Config::parse(&toml::to_string_pretty(&c).unwrap());
         c.bar.arrange(Layout::Tiles);
-        assert_eq!(Bar { kept: None, ..c.bar.clone() }, own);
+        let mut back = Bar { kept: None, ..c.bar.clone() };
+        assert_eq!(std::mem::replace(&mut back.geometry.height, 40), 44, "as high as the other one");
+        assert_eq!(back, own);
+        // Whatever makes one of them higher does so for both.
+        c.bar.icon_size = 40.0;
+        let high = c.bar.height();
         c.bar.arrange(Layout::Windows);
-        assert_eq!(c.bar.geometry.icon_gap, 12);
+        assert_eq!((c.bar.geometry.icon_gap, c.bar.height(), high), (12, 48.0, 48.0));
+        c.bar.geometry.height = 60;
+        c.bar.arrange(Layout::Tiles);
+        assert_eq!(c.bar.height(), 60.0);
         c.bar.reset_sizes();
-        assert_eq!((c.bar.geometry.icon_gap, c.bar.like_windows()), (16, true));
+        c.bar.arrange(Layout::Windows);
+        c.bar.reset_sizes();
+        assert_eq!((c.bar.geometry.icon_gap, c.bar.like_windows(), c.bar.height()), (16, true, 44.0));
     }
     #[test]
     fn round_trip() {
