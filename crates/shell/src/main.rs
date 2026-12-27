@@ -60,8 +60,7 @@ fn main() {
         "" | "--try" => run(first == "--try", false),
         smooth_core::startup::OPTION => {
             // Both the task and the shortcut do this. Task Manager can only switch off the shortcut, but means both.
-            if install::autostart() {
-                taskbar::await_explorer(Duration::from_secs(60));
+            if install::autostart() && taskbar::await_explorer(Duration::from_secs(60), guard::running) {
                 run(false, true);
             }
         }

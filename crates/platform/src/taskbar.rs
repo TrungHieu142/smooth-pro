@@ -41,11 +41,17 @@ pub fn explorer_bars() -> Vec<HWND> {
 }
 
 /// Wait until Explorer has put up the desktop and its taskbar. Before that there is nothing to hide, and a taskbar of
-/// ours that is there first could confuse it.
-pub fn await_explorer(time: Duration) {
+/// ours that is there first could confuse it. `false` when there is no more need to: a copy that is running hides it.
+pub fn await_explorer(time: Duration, needless: impl Fn() -> bool) -> bool {
     let since = Instant::now();
     let there = || unsafe { !GetShellWindow().is_invalid() && explorer_bars().into_iter().any(|h| IsWindowVisible(h).as_bool()) };
-    while !there() && since.elapsed() < time {
+    loop {
+        if needless() {
+            return false;
+        }
+        if there() || since.elapsed() >= time {
+            return true;
+        }
         std::thread::sleep(Duration::from_millis(30));
     }
 }
@@ -191,6 +197,18 @@ pub fn settle() {
     }
 }
 
+/// Explorer cuts off what its own taskbar covers. If nothing is left of a strip it does not count, and when the taskbar
+/// is hidden every maximised window grows over the whole screen and shrinks again. One pixel more and none of them moves.
+fn beyond(mut strip: RECT, bar: RECT, top: bool) -> RECT {
+    let meet = strip.left < bar.right && strip.right > bar.left && strip.top < bar.bottom && strip.bottom > bar.top;
+    if meet && top {
+        strip.bottom = strip.bottom.max(bar.bottom + 1);
+    } else if meet {
+        strip.top = strip.top.min(bar.top - 1);
+    }
+    strip
+}
+
 /// Reserves a strip along the screen edge, so maximised windows do not go under the bar.
 pub struct Strip {
     hwnd: isize,
@@ -244,14 +262,52 @@ pub fn place(args: &[String]) {
     let [h, edge, left, top, right, bottom] = n[..] else { return };
     let mut d = data(crate::util::hwnd(h as isize));
     d.uEdge = edge as u32;
-    d.rc = RECT { left: left as i32, top: top as i32, right: right as i32, bottom: bottom as i32 };
-    // No ABM_QUERYPOS: the bar's place is fixed, only the reservation matters.
+    let strip = RECT { left: left as i32, top: top as i32, right: right as i32, bottom: bottom as i32 };
+    let since = Instant::now();
+    let mut first = true;
+    // The bar's place is fixed, only the reservation matters. But as long as Explorer's own taskbar is there, or has not
+    // finished hiding, Explorer would cut it down.
+    while since.elapsed() < Duration::from_millis(2500) {
+        d.rc = strip;
+        unsafe { SHAppBarMessage(ABM_QUERYPOS, &mut d) };
+        if d.rc == strip {
+            break;
+        }
+        if std::mem::take(&mut first) {
+            d.rc = strip;
+            for h in explorer_bars() {
+                let mut bar = RECT::default();
+                if unsafe { GetWindowRect(h, &mut bar) }.is_ok() {
+                    d.rc = beyond(d.rc, bar, d.uEdge == ABE_TOP);
+                }
+            }
+            unsafe { SHAppBarMessage(ABM_SETPOS, &mut d) };
+        }
+        if !hidden() {
+            // Nobody has asked it to hide yet. After that the strip is asked for again.
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    d.rc = strip;
     unsafe { SHAppBarMessage(ABM_SETPOS, &mut d) };
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_strip_shows_beyond_the_taskbar_of_windows() {
+        let r = |top, bottom| RECT { left: 0, top, right: 1920, bottom };
+        assert_eq!(beyond(r(1020, 1080), r(1020, 1080), false), r(1019, 1080));
+        assert_eq!(beyond(r(1040, 1080), r(1020, 1080), false), r(1019, 1080));
+        assert_eq!(beyond(r(0, 60), r(0, 60), true), r(0, 61));
+        // Higher already, on the other side, or on another screen.
+        assert_eq!(beyond(r(1000, 1080), r(1020, 1080), false), r(1000, 1080));
+        assert_eq!(beyond(r(0, 60), r(1020, 1080), true), r(0, 60));
+        let other = RECT { left: 1920, top: 1020, right: 3840, bottom: 1080 };
+        assert_eq!(beyond(r(1020, 1080), other, false), r(1020, 1080));
+    }
     #[test]
     fn nobody_waits_for_an_explorer_that_does_not_answer() {
         let (tx, rx) = channel::<()>();

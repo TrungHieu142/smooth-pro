@@ -239,9 +239,15 @@ pub struct App {
     apps_again: Vec<u64>,
     /// About updates, from one run to the next.
     memory: Memory,
+    /// The taskbar of Windows that is known, see `Ev::Explorer`.
+    explorer: isize,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
     quit: bool,
+}
+
+fn explorer_bar() -> isize {
+    taskbar::explorer_bars().first().map_or(0, |h| h.0 as isize)
 }
 
 pub fn file(name: &str) -> PathBuf {
@@ -343,6 +349,7 @@ impl App {
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
+            explorer: explorer_bar(),
             pins_were: vec![],
             quit: false,
         };
@@ -858,14 +865,18 @@ impl App {
             }
             Ev::Power => self.power(),
             Ev::Explorer => {
-                // A new taskbar knows nothing about the old one, nor about our strips.
-                if !self.run.trial {
-                    taskbar::cover_again();
+                // A new taskbar knows nothing about the old one, nor about our strips. But our tray host says the same when
+                // it asks the programs for their icons. Then the strips are fine, and giving them up would move every window.
+                let bar = explorer_bar();
+                if bar == 0 || std::mem::replace(&mut self.explorer, bar) != bar {
+                    if !self.run.trial {
+                        taskbar::cover_again();
+                    }
+                    for s in &mut self.screens {
+                        s.forget_strip();
+                    }
+                    self.reserve();
                 }
-                for s in &mut self.screens {
-                    s.forget_strip();
-                }
-                self.reserve();
                 self.icon(true);
                 self.after(Tick::Cover, 1500);
             }
@@ -2629,9 +2640,14 @@ impl App {
         audio::stop_listening();
         keys::stop();
         tray::stop();
-        self.screens.clear();
+        // First the taskbar of Windows, then the space kept for ours. The other way round everything that is maximised
+        // would grow over the whole screen in between.
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));
+        }
+        self.screens.clear();
+        if !self.run.trial {
+            taskbar::finish(Duration::from_secs(1));
         }
     }
 
