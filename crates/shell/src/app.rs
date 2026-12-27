@@ -1577,8 +1577,9 @@ impl App {
         }
         // A small window in front of a maximised one leaves the strip as it is.
         let filled = if self.fills() { self.st.wins.iter().filter_map(|w| wins::maximized(w.hwnd)).filter(|m| self.screens.iter().any(|s| s.m.id == *m)).collect() } else { Default::default() };
-        if self.st.filled != filled {
-            self.st.filled = filled;
+        let full: std::collections::HashSet<_> = covered.iter().copied().collect();
+        if self.st.filled != filled || self.st.covered != full {
+            (self.st.filled, self.st.covered) = (filled, full);
             self.restyle();
         }
         if self.st.pending_max != maximized {

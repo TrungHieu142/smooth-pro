@@ -155,7 +155,7 @@ pub struct Overlay {
     _target: DesktopWindowTarget,
     /// The strip of the bar in black, below everything, and whether it is to be seen.
     fill: SpriteVisual,
-    filled: bool,
+    filled: Option<(Color, u8)>,
     /// How high it is, once it is there, and how high the strip was before.
     /// Top, width and height.
     fill_at: (i32, i32, i32),
@@ -309,7 +309,7 @@ impl Overlay {
             gfx: gfx.clone(),
             _target: target,
             fill,
-            filled: false,
+            filled: None,
             fill_at: (0, 0, 0),
             bars,
             panels,
@@ -364,14 +364,14 @@ impl Overlay {
             s.redo(&cx)?;
         }
         self.target = None;
-        Ok(())
+        self.fill(st, motion)
     }
 
     /// How much of the screen maximised windows leave to the bar, in pixels.
     fn strip_height(&self, st: &State) -> i32 {
         (layout::reserved(st, self.ctx) * self.scale).round() as i32
     }
-    /// Black behind the bar while a window is maximised above it, so that no wallpaper is left to see.
+    /// The colour of a flat bar, from one edge of the screen to the other.
     fn fill(&mut self, st: &State, motion: Motion) -> Result<()> {
         let h = self.strip_height(st);
         let at = (if st.edge(self.m.id) == Edge::Bottom { self.m.h - h } else { 0 }, self.m.w, h);
@@ -380,9 +380,13 @@ impl Overlay {
             self.fill.SetSize(Vector2 { X: at.1 as f32, Y: at.2 as f32 })?;
             self.fill.SetOffset(Vector3 { X: 0.0, Y: at.0 as f32, Z: 0.0 })?;
         }
-        let on = st.fills(self.m.id) && self.side == Side::Here;
-        if std::mem::replace(&mut self.filled, on) != on {
-            fade(&self.fill, None, if on { 1.0 } else { 0.0 }, motion.content_in(), Duration::ZERO)?;
+        let want = st.coat(self.m.id).filter(|_| self.side == Side::Here);
+        if std::mem::replace(&mut self.filled, want) != want {
+            // One that fades out keeps its colour.
+            if let Some((color, _)) = want.filter(|c| c.1 > 0) {
+                self.fill.SetBrush(&self.fill.Compositor()?.CreateColorBrushWithColor(ui_color(color))?)?;
+            }
+            fade(&self.fill, None, want.map_or(0.0, |c| c.1 as f32 / 100.0), motion.content_in(), Duration::ZERO)?;
             self.mask(st);
         }
         Ok(())

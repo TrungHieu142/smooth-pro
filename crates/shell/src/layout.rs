@@ -11,9 +11,9 @@ use std::cmp::Ordering;
 pub const MARGIN: f32 = 8.0;
 /// How far full sides may push the apps from their place, as a part of the screen.
 const FAR: f32 = 0.08;
-/// How close the outermost tiles may come to the sides. On a black strip they have no outline that would touch them.
+/// How close the outermost tiles may come to the sides. On a flat bar they have no outline that would touch them.
 pub fn side(st: &State, monitor: isize) -> f32 {
-    if st.spreads(monitor) {
+    if st.spreads(monitor) && st.fills(monitor) {
         0.0
     } else {
         MARGIN
@@ -23,10 +23,10 @@ pub fn side(st: &State, monitor: isize) -> f32 {
 pub fn strip(st: &State, ctx: Ctx) -> f32 {
     st.home_height(ctx.monitor) + st.below(ctx.monitor) + over(st, ctx.monitor) + second(st, ctx)
 }
-/// The strip maximised windows leave to the bar. Where it turns black above them, that is the low one from the start:
+/// The strip maximised windows leave to the bar. Where it turns flat above them, that is the low one from the start:
 /// otherwise a window would end at the high bar first and be resized again a moment later.
 pub fn reserved(st: &State, ctx: Ctx) -> f32 {
-    if st.cfg.context.fills(&st.cfg.bar) {
+    if st.cfg.context.fills(&st.cfg.bar) && !st.cfg.bar.like_windows() {
         st.low_home_height() + second(st, ctx)
     } else {
         strip(st, ctx)
@@ -41,7 +41,9 @@ fn second(st: &State, ctx: Ctx) -> f32 {
 }
 /// Part of the strip: the air between the bar and the windows above it.
 fn over(st: &State, monitor: isize) -> f32 {
-    if st.fills(monitor) {
+    if st.cfg.bar.like_windows() {
+        2.0
+    } else if st.fills(monitor) {
         0.0
     } else {
         4.0
@@ -875,6 +877,35 @@ mod tests {
                 assert_eq!(places(&islands(&st, &sh, &mut ctx, None)), places(&before));
                 st.filled.clear();
                 assert_eq!(islands(&st, &sh, &mut ctx, None), before);
+            }
+        }
+    }
+
+    #[test]
+    fn like_windows_the_bar_is_48_high_and_nothing_moves() {
+        let sh = shared();
+        for w in [1920.0, 1536.0, 1280.0] {
+            let (mut ctx, mut st) = screen(w, 864.0);
+            st.cfg.bar.order = vec![Island::Pill, Island::Apps, Island::Tray, Island::Status, Island::Memory];
+            st.cfg.bar.arrange(smooth_core::config::Layout::Windows);
+            let mut seen: Option<Vec<(Island, Rect)>> = None;
+            for (flat, maximised) in [(true, false), (true, true), (false, true), (false, false)] {
+                st.cfg.context.flat = flat;
+                st.filled.clear();
+                if maximised {
+                    st.filled.insert(ctx.monitor);
+                }
+                let v = islands(&st, &sh, &mut ctx, None);
+                assert_eq!((strip(&st, ctx), reserved(&st, ctx)), (48.0, 48.0));
+                assert!(v.iter().all(|(_, r)| r.h == 44.0 && r.bottom() == ctx.h - 2.0), "{v:?}");
+                let (first, last) = (v[0].1, v.last().unwrap());
+                let side = if flat || maximised { 0.0 } else { MARGIN };
+                assert!((first.x - side).abs() < 0.1 && last.0 == Island::Status && (last.1.right() - (w - side)).abs() < 0.1, "{w} {v:?}");
+                let apps = v.iter().find(|i| i.0 == Island::Apps).unwrap().1;
+                assert!((apps.cx() - w / 2.0).abs() <= w * FAR + 1.0);
+                if flat || maximised {
+                    assert_eq!(seen.get_or_insert_with(|| v.clone()), &v);
+                }
             }
         }
     }

@@ -220,6 +220,8 @@ pub struct Bar {
     pub center_apps: bool,
     pub spacing: u8,
     pub geometry: Geometry,
+    /// How the other layout was left.
+    pub kept: Option<Sizes>,
     pub widgets: Widgets,
     pub home_tile: HomeTile,
     pub grouping: Grouping,
@@ -257,6 +259,7 @@ pub struct Bar {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Geometry {
+    pub layout: Layout,
     pub shape: BarShape,
     pub stretch: bool,
     /// Make a joined bar background reach all four screen edges.
@@ -283,9 +286,62 @@ pub struct Geometry {
     pub max_width: BTreeMap<Island, u16>,
 }
 
+/// Where the tiles are and how much room they take. Not what they look like.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Layout {
+    #[default]
+    Tiles,
+    /// As in Windows 11: 48 px from the edge of the screen, the apps in the middle, the others at both ends.
+    Windows,
+}
+/// What a layout decides about, kept while the other one is in use.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sizes {
+    layout: Layout,
+    alignment: Alignment,
+    center_apps: bool,
+    icon_size: f32,
+    height: u8,
+    icon_gap: u8,
+    start_size: u8,
+    offset: i16,
+    apps_at: u8,
+}
+impl Sizes {
+    fn of(b: &Bar) -> Self {
+        let g = &b.geometry;
+        Self {
+            layout: g.layout,
+            alignment: b.alignment,
+            center_apps: b.center_apps,
+            icon_size: b.icon_size,
+            height: g.height,
+            icon_gap: g.icon_gap,
+            start_size: g.start_size,
+            offset: g.offset,
+            apps_at: g.apps_at,
+        }
+    }
+    fn usual(layout: Layout) -> Self {
+        let bar = Self::of(&Bar::default());
+        match layout {
+            Layout::Tiles => bar,
+            Layout::Windows => Self { layout, center_apps: true, icon_size: 24.0, height: 44, icon_gap: 16, start_size: 24, ..bar },
+        }
+    }
+    fn put(&self, b: &mut Bar) {
+        (b.alignment, b.center_apps, b.icon_size) = (self.alignment, self.center_apps, self.icon_size);
+        let g = &mut b.geometry;
+        (g.layout, g.height, g.icon_gap, g.start_size) = (self.layout, self.height, self.icon_gap, self.start_size);
+        (g.offset, g.apps_at) = (self.offset, self.apps_at);
+    }
+}
+
 impl Default for Geometry {
     fn default() -> Self {
         Self {
+            layout: Layout::Tiles,
             shape: BarShape::Islands,
             stretch: false,
             edge_to_edge: false,
@@ -580,7 +636,22 @@ impl Bar {
         (self.geometry.height as f32).max(self.icon_size + 8.0).max(self.geometry.start_size as f32 + 6.0)
     }
     pub fn home_height(&self) -> f32 {
-        self.height() + if self.geometry.shape == BarShape::Islands { 6.0 } else { 0.0 }
+        self.height() + if self.geometry.shape == BarShape::Islands && !self.like_windows() { 6.0 } else { 0.0 }
+    }
+    pub fn like_windows(&self) -> bool {
+        self.geometry.layout == Layout::Windows
+    }
+    /// Change the layout. Each remembers its own sizes.
+    pub fn arrange(&mut self, layout: Layout) {
+        if self.geometry.layout != layout {
+            let now = Sizes::of(self);
+            self.kept.take().filter(|k| k.layout == layout).unwrap_or_else(|| Sizes::usual(layout)).put(self);
+            self.kept = Some(now);
+        }
+    }
+    /// The sizes this layout starts with.
+    pub fn reset_sizes(&mut self) {
+        Sizes::usual(self.geometry.layout).put(self);
     }
     pub fn app_slot(&self) -> f32 {
         (self.icon_size.max(28.0) + self.geometry.icon_gap as f32).max(32.0)
@@ -973,6 +1044,7 @@ impl Default for Bar {
             center_apps: false,
             spacing: 8,
             geometry: Geometry::default(),
+            kept: None,
             widgets: Default::default(),
             home_tile: HomeTile::default(),
             grouping: Grouping::default(),
@@ -1260,6 +1332,23 @@ mod tests {
         assert!(!saved.bar.magnify);
     }
 
+    #[test]
+    fn each_layout_keeps_its_sizes() {
+        let mut c = Config::default();
+        (c.bar.icon_size, c.bar.geometry.height, c.bar.geometry.apps_at, c.bar.magnify, c.bar.floating_panels) = (30.0, 40, 52, true, true);
+        let own = c.bar.clone();
+        c.bar.arrange(Layout::Windows);
+        assert_eq!((c.bar.height(), c.bar.home_height(), c.bar.app_slot(), c.bar.geometry.apps_at), (44.0, 44.0, 44.0, 50));
+        assert!(c.bar.magnify && c.bar.floating_panels, "only places and sizes");
+        c.bar.geometry.icon_gap = 12;
+        c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        c.bar.arrange(Layout::Tiles);
+        assert_eq!(Bar { kept: None, ..c.bar.clone() }, own);
+        c.bar.arrange(Layout::Windows);
+        assert_eq!(c.bar.geometry.icon_gap, 12);
+        c.bar.reset_sizes();
+        assert_eq!((c.bar.geometry.icon_gap, c.bar.like_windows()), (16, true));
+    }
     #[test]
     fn round_trip() {
         let mut c = Config::default();

@@ -1,4 +1,6 @@
 use super::*;
+use smooth_core::config::Layout;
+use smooth_core::context::Coat;
 
 pub(super) fn preview(l: &mut List) {
     let st = l.ui.st;
@@ -33,6 +35,36 @@ pub(super) fn preview(l: &mut List) {
         p.circle(track.x + mid * k, track.bottom() - 6.0, 3.0, pal.accent);
     }
 }
+pub(super) fn layout(l: &mut List) {
+    let now = l.ui.st.cfg.bar.geometry.layout;
+    let pick = |v| Rc::new(move |c: &mut Config| c.bar.arrange(v)) as Change;
+    l.pick(
+        tr("Bar layout"),
+        tr("Places and sizes only, effects stay"),
+        &[("Smooth", now == Layout::Tiles, pick(Layout::Tiles)), ("Windows 11", now == Layout::Windows, pick(Layout::Windows))],
+    );
+}
+pub(super) fn background(l: &mut List) {
+    let cfg = &l.ui.st.cfg;
+    let r = &cfg.context;
+    l.section(tr("Bar background"));
+    l.toggle(tr("Flat bar on the desktop"), tr("One strip instead of separate tiles"), r.flat, |c| c.context.flat ^= true);
+    if r.flat {
+        l.swatch(tr("Colour on the desktop"), Swatch::DeskBar, Coat::BLACK);
+        l.adjust(tr("Opacity on the desktop"), tr("0% is fully see-through"), r.desk.opacity.into(), Control::DeskOpacity, "%");
+    }
+    l.toggle(tr("Flat bar under maximised windows"), tr("Hides the wallpaper around the tiles until no window is maximised"), r.fill, |c| c.context.fill ^= true);
+    if r.fill {
+        l.swatch(tr("Colour when maximised"), Swatch::FullBar, Coat::BLACK);
+        l.adjust(tr("Opacity when maximised"), tr("0% is fully see-through"), r.full.opacity.into(), Control::FullOpacity, "%");
+    }
+    if (r.fill || r.flat) && !cfg.bar.like_windows() {
+        l.toggle(tr("Spread the tiles to both edges"), tr("With even gaps, while the bar is flat"), r.spread, |c| c.context.spread ^= true);
+    }
+    if (r.fill || r.flat) && !r.fills(&cfg.bar) {
+        l.note(tr("Only for a bar that never hides and keeps its space."));
+    }
+}
 pub(super) fn rows(l: &mut List) {
     let bar = &l.ui.st.cfg.bar;
     let g = &bar.geometry;
@@ -54,7 +86,9 @@ pub(super) fn rows(l: &mut List) {
     }
     let active = format!("{}  ·  {} px", tr("Effective height"), bar.height());
     l.adjust(tr("Bar height"), &active, g.height.into(), Control::Height, " px");
-    l.adjust(tr("Edge margin"), "", g.margin.into(), Control::Margin, " px");
+    if !bar.like_windows() {
+        l.adjust(tr("Edge margin"), "", g.margin.into(), Control::Margin, " px");
+    }
     l.adjust(tr("App padding"), "", g.padding.into(), Control::Padding, " px");
     l.adjust(tr("Icon spacing"), "", g.icon_gap.into(), Control::IconGap, " px");
     l.adjust(tr("Start size"), "", g.start_size.into(), Control::StartSize, " px");
@@ -87,6 +121,7 @@ pub(super) fn rows(l: &mut List) {
         Act::Set(Rc::new(|c| {
             let g = &mut c.bar.geometry;
             *g = Geometry {
+                layout: g.layout,
                 anchors: std::mem::take(&mut g.anchors),
                 priority: std::mem::take(&mut g.priority),
                 locked: std::mem::take(&mut g.locked),
@@ -95,6 +130,9 @@ pub(super) fn rows(l: &mut List) {
                 max_width: std::mem::take(&mut g.max_width),
                 ..Default::default()
             };
+            if c.bar.like_windows() {
+                c.bar.reset_sizes();
+            }
         })),
     );
 }

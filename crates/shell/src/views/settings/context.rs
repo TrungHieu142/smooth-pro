@@ -21,8 +21,8 @@ pub(super) fn rows(l: &mut List) {
         if r.maximized && !st.maximized.is_empty() {
             l.note(&format!("{} · {}", tr("Active rule"), tr("Maximized window")));
         }
-        if !st.filled.is_empty() {
-            l.note(&format!("{} · {}", tr("Active rule"), tr("Black bar under maximised windows")));
+        if r.fill && !st.filled.is_empty() {
+            l.note(&format!("{} · {}", tr("Active rule"), tr("Flat bar under maximised windows")));
         }
         if st.on_battery() && (r.battery_wallpaper || r.battery_calm) {
             l.note(&format!("{} · {}", tr("Active rule"), tr("On battery")));
@@ -64,10 +64,6 @@ pub(super) fn rows(l: &mut List) {
                 }
             }
         }
-    }
-    l.toggle(tr("Black bar under maximised windows"), tr("Hides the wallpaper around the tiles until no window is maximised"), r.fill, |c| c.context.fill ^= true);
-    if r.fill {
-        l.toggle(tr("Spread the tiles to both edges"), tr("With even gaps, while the bar is black"), r.spread, |c| c.context.spread ^= true);
     }
     l.toggle(tr("Maximized window"), tr("Wait 350 ms before changing opacity"), r.maximized, |c| c.context.maximized ^= true);
     if r.maximized {

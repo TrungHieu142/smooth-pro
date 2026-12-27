@@ -1,5 +1,6 @@
 //! Context overrides are applied at render time and never written into the base layout.
 use crate::appearance::{Finish, Ink, Paint};
+use crate::color::Color;
 use crate::config::{Alignment, Bar, Edge, Glass, Hide, Island, Size};
 use crate::preset::Preset;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,26 @@ pub struct Display {
     pub finish: Finish,
 }
 
+/// What a flat bar is painted with, from edge to edge.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Coat {
+    pub color: String,
+    /// In percent; 0 shows the wallpaper as it is.
+    pub opacity: u8,
+}
+impl Default for Coat {
+    fn default() -> Self {
+        Self { color: Self::BLACK.into(), opacity: 100 }
+    }
+}
+impl Coat {
+    pub const BLACK: &str = "#000000";
+    pub fn paint(&self) -> Color {
+        Color::parse(&self.color).unwrap_or(Color::BLACK)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rules {
@@ -37,8 +58,12 @@ pub struct Rules {
     pub battery_calm: bool,
     pub maximized: bool,
     pub max_opacity: u8,
-    /// While a window is maximised, the strip it leaves for the bar is black and only as high as the tiles need.
+    /// While a window is maximised, the strip it leaves for the bar is one flat colour and only as high as the tiles need.
     pub fill: bool,
+    /// And so it is while none is.
+    pub flat: bool,
+    pub full: Coat,
+    pub desk: Coat,
     /// And the tiles spread out to both edges.
     pub spread: bool,
     pub schedule: Schedule,
@@ -61,6 +86,9 @@ impl Default for Rules {
             maximized: false,
             max_opacity: 78,
             fill: true,
+            flat: false,
+            full: Coat::default(),
+            desk: Coat { opacity: 0, ..Default::default() },
             spread: true,
             schedule: Schedule::Manual,
             day: 7,
@@ -80,6 +108,10 @@ impl Rules {
         self.night = self.night.min(23);
         self.max_opacity = self.max_opacity.min(100);
         self.home_key = self.home_key.min(9);
+        for c in [&mut self.full, &mut self.desk] {
+            c.opacity = c.opacity.min(100);
+            c.color = c.paint().hex();
+        }
         let mut used = [false; 10];
         self.shortcuts.retain(|_, k| *k > 0 && *k <= 9 && *k != self.home_key && !std::mem::replace(&mut used[*k as usize], true));
         for d in self.screens.values_mut() {
@@ -121,23 +153,35 @@ impl Rules {
             f.material = Some(Glass::Wallpaper);
         }
     }
-    /// Is the strip around the bar to be filled? Only one that windows keep clear of: elsewhere it would cover them.
+    /// Can the bar be flat? Only on a strip that windows keep clear of: elsewhere it would cover them.
     pub fn fills(&self, bar: &Bar) -> bool {
-        self.fill && !self.paused && bar.reserve_space && bar.hide == Hide::Never
+        (self.fill || self.flat) && !self.paused && bar.reserve_space && bar.hide == Hide::Never
     }
-    /// Tiles on the filled strip are part of it: one even black, whatever they look like otherwise.
-    pub fn blacken(f: &mut Finish) {
-        f.material = Some(Glass::Solid);
-        f.paint = Some(Paint::Custom);
-        f.color = Some("#000000".into());
+    /// And what is it painted with now?
+    pub fn coat(&self, bar: &Bar, maximized: bool) -> Option<&Coat> {
+        let coat = if maximized && self.fill { Some(&self.full) } else { self.flat.then_some(&self.desk) };
+        coat.filter(|_| self.fills(bar))
+    }
+    /// Tiles on a flat bar are part of it, whatever they look like otherwise. Text suits the colour,
+    /// or the theme where mostly the wallpaper is seen.
+    pub fn flatten(f: &mut Finish, color: Color, opacity: u8) {
+        f.material = Some(if opacity == 100 { Glass::Solid } else { Glass::Clear });
+        f.opacity = Some(if opacity == 100 { 100 } else { 0 });
+        if opacity >= 50 {
+            f.paint = Some(Paint::Custom);
+            f.color = Some(color.hex());
+            f.ink = Some(Ink::Auto);
+            f.secondary = None;
+        } else {
+            f.paint = Some(Paint::Theme);
+            f.color = None;
+        }
         f.gradient = Some(false);
-        f.opacity = Some(100);
+        f.legible = Some(false);
         f.border = Some(0);
         f.border_opacity = Some(0);
         f.highlight = Some(0);
         f.shadow = Some(0);
-        f.ink = Some(Ink::Light);
-        f.secondary = None;
         f.gloss = Some(false);
     }
 }
@@ -207,14 +251,41 @@ mod tests {
     }
     #[test]
     fn filled_tiles_are_black_with_light_text_in_every_theme() {
-        use crate::color::{rgb, Color, Palette};
+        use crate::color::{rgb, Palette};
         for dark in [true, false] {
             let base = Palette::new(dark, rgb(0x7aa2f7), 0.62);
             let mut f = Finish { color: Some("#ffffff".into()), paint: Some(Paint::Custom), ink: Some(Ink::Dark), secondary: Some("#101010".into()), ..Default::default() };
-            Rules::blacken(&mut f);
+            Rules::flatten(&mut f, Color::BLACK, 100);
             let p = f.palette(base, rgb(0x7aa2f7), None, true);
             assert_eq!((p.solid, p.tint.0, p.tint.1), (Color::BLACK, Color::BLACK, Color::BLACK));
             assert!(p.dark && p.text.contrast(p.solid) > 7.0 && p.dim.contrast(p.solid) > 4.5);
+            Rules::flatten(&mut f, Color::WHITE, 100);
+            let p = f.palette(base, rgb(0x7aa2f7), None, true);
+            assert!(!p.dark && p.solid == Color::WHITE && p.text.contrast(p.solid) > 7.0);
+            // Nothing of the tiles is left on a see-through bar, and the text follows the theme or the choice of the user.
+            for (ink, light) in [(None, dark), (Some(Ink::Light), true), (Some(Ink::Dark), false)] {
+                let mut f = Finish { ink, legible: Some(true), gloss: Some(true), ..Default::default() };
+                Rules::flatten(&mut f, Color::BLACK, 0);
+                let p = f.palette(base, rgb(0x7aa2f7), None, false);
+                assert_eq!((p.tint.0.a, p.tint.1.a, p.rim.a, f.gloss), (0.0, 0.0, 0.0, Some(false)));
+                assert_eq!(p.dark, light);
+            }
         }
+    }
+    #[test]
+    fn each_state_has_its_own_coat() {
+        let (mut r, mut bar) = (Rules::default(), Bar::default());
+        assert_eq!((r.coat(&bar, true), r.coat(&bar, false)), (Some(&r.full), None));
+        r.flat = true;
+        assert_eq!((r.coat(&bar, true), r.coat(&bar, false)), (Some(&r.full), Some(&r.desk)));
+        r.fill = false;
+        assert_eq!(r.coat(&bar, true), Some(&r.desk));
+        bar.hide = Hide::Always;
+        assert_eq!(r.coat(&bar, false), None);
+        r.desk = Coat { color: "nonsense".into(), opacity: 200 };
+        r.repair();
+        assert_eq!(r.desk, Coat::default());
+        let c = crate::config::Config::parse("[context]\nfill = true");
+        assert_eq!((c.context.flat, c.context.full.opacity, c.context.desk.opacity), (false, 100, 0), "an older file looks as before");
     }
 }

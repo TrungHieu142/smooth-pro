@@ -234,7 +234,8 @@ impl List<'_, '_, '_> {
         let r = q.cut_right(32.0);
         self.ui.p.circle(r.cx(), r.cy(), 10.0, color);
         self.ui.p.ring(r.cx(), r.cy(), 10.5, 1.0, 1.0, self.ui.c.dim, self.ui.c.dim);
-        for hex in ["#83ABFF", "#B78CF3", "#46C9B2", "#FFB55F"] {
+        let bar = matches!(sw, Swatch::FullBar | Swatch::DeskBar);
+        for hex in if bar { ["#F3F6FC", "#24374E", "#202020", "#000000"] } else { ["#83ABFF", "#B78CF3", "#46C9B2", "#FFB55F"] } {
             let r = q.cut_right(26.0).center(24.0, 24.0);
             let color = Color::parse(hex).unwrap_or(rgb(0x83abff));
             self.ui.p.circle(r.cx(), r.cy(), 8.5, color);
@@ -464,6 +465,9 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Bar => {
             geometry::preview(l);
+            geometry::layout(l);
+            geometry::background(l);
+            l.section(tr("Taskbar"));
             l.pick(tr("Taskbar alignment"), "", picks!(cfg.bar.alignment, bar.alignment; tr("Left") => Alignment::Left, tr("Center") => Alignment::Center, tr("Right") => Alignment::Right));
             if cfg.bar.alignment == Alignment::Center {
                 let row = if cfg.tray.align_right { tr("Main group") } else { tr("Whole row") };

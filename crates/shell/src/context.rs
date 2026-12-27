@@ -65,11 +65,16 @@ impl State {
     pub fn margin(&self, id: isize) -> f32 {
         self.display(id).and_then(|d| d.margin).unwrap_or(self.cfg.bar.geometry.margin) as f32
     }
-    /// The space between the bar and the edge of the screen. Nothing is seen of it on a black strip.
+    /// The space between the bar and the edge of the screen. Nothing is seen of it on a flat bar.
     pub fn below(&self, id: isize) -> f32 {
         let g = &self.cfg.bar.geometry;
         let flush = g.edge_to_edge && g.shape != smooth_core::config::BarShape::Islands;
-        if flush || self.fills(id) {
+        if flush {
+            0.0
+        } else if self.cfg.bar.like_windows() {
+            // In every state: nothing moves when a window is maximised.
+            2.0
+        } else if self.fills(id) {
             0.0
         } else {
             self.margin(id)
@@ -93,7 +98,7 @@ impl State {
         self.display(id).and_then(|d| d.alignment).unwrap_or(self.cfg.bar.alignment)
     }
     pub fn tray_right(&self, id: isize) -> bool {
-        self.display(id).and_then(|d| d.tray_right).unwrap_or(self.cfg.tray.align_right)
+        self.display(id).and_then(|d| d.tray_right).unwrap_or(self.cfg.tray.align_right || self.cfg.bar.like_windows())
     }
     pub fn shows_on(&self, id: isize, i: Island) -> bool {
         self.display(id).and_then(|d| d.enabled.get(&i)).copied().unwrap_or(i == Island::Tray || self.cfg.bar.shows(i))

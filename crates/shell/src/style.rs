@@ -3,7 +3,7 @@
 use crate::state::{State, What};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer};
 use smooth_core::appearance::{Finish, Scope};
-use smooth_core::color::Palette;
+use smooth_core::color::{Color, Palette};
 use smooth_core::config::Glass;
 use smooth_core::context::Rules;
 use smooth_platform::util::win11;
@@ -35,18 +35,29 @@ impl State {
     pub fn surfaces(&self) -> &smooth_core::appearance::Surfaces {
         self.scheduled_preset().map_or(&self.cfg.look.surfaces, |p| &p.surfaces)
     }
-    /// Is the strip of the bar black on this screen? Not while a style is being tried out.
+    /// The colour and opacity of a flat bar on this screen. There is none while a style is being tried out.
+    pub fn coat(&self, monitor: isize) -> Option<(Color, u8)> {
+        if self.editor.previewing() || !self.cfg.general.replace_taskbar {
+            return None;
+        }
+        let coat = self.cfg.context.coat(&self.cfg.bar, self.filled.contains(&monitor))?;
+        // Windows does the same with its own bar when transparency is off.
+        Some((coat.paint(), if self.look.transparency { coat.opacity } else { 100 }))
+    }
     pub fn fills(&self, monitor: isize) -> bool {
-        self.filled.contains(&monitor) && !self.editor.previewing()
+        self.coat(monitor).is_some()
     }
     /// And do its tiles reach from one edge to the other?
     pub fn spreads(&self, monitor: isize) -> bool {
-        self.cfg.context.spread && self.fills(monitor)
+        self.cfg.bar.like_windows() || self.cfg.context.spread && self.fills(monitor)
     }
     pub fn finish(&self, scope: Scope, monitor: isize) -> Finish {
         let mut f = self.own_finish(scope, monitor);
-        if self.fills(monitor) && matches!(scope, Scope::Taskbar | Scope::Tile(_)) {
-            Rules::blacken(&mut f);
+        if let Some((color, opacity)) = self.coat(monitor).filter(|_| matches!(scope, Scope::Taskbar | Scope::Tile(_))) {
+            // Over a film the pill comes out alone, without the bar behind it.
+            if opacity == 100 || !self.covered.contains(&monitor) {
+                Rules::flatten(&mut f, color, opacity);
+            }
         }
         // A window has its own edges, and nothing shows through.
         if monitor == crate::overlay::DESK && scope == Scope::Settings {

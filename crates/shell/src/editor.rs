@@ -33,6 +33,8 @@ pub enum Swatch {
     Upload,
     Download,
     Waves,
+    FullBar,
+    DeskBar,
 }
 impl Swatch {
     pub fn value(self, c: &Config, scope: Scope) -> &str {
@@ -51,6 +53,8 @@ impl Swatch {
             Self::Upload => &c.bar.widgets.up,
             Self::Download => &c.bar.widgets.down,
             Self::Waves => &c.bar.widgets.waves.color,
+            Self::FullBar => &c.context.full.color,
+            Self::DeskBar => &c.context.desk.color,
         }
     }
 
@@ -80,6 +84,8 @@ impl Swatch {
             Self::Upload => c.bar.widgets.up = parsed.unwrap_or_default(),
             Self::Download => c.bar.widgets.down = parsed.unwrap_or_default(),
             Self::Waves => c.bar.widgets.waves.color = parsed.unwrap_or_default(),
+            Self::FullBar => c.context.full.color = parsed.unwrap_or(smooth_core::context::Coat::BLACK.into()),
+            Self::DeskBar => c.context.desk.color = parsed.unwrap_or(smooth_core::context::Coat::BLACK.into()),
         }
     }
 }
@@ -116,6 +122,8 @@ pub enum Control {
     ReachIcons,
     IndicatorGap,
     MaxOpacity,
+    FullOpacity,
+    DeskOpacity,
     Day,
     Night,
     ScreenMargin(isize),
@@ -246,6 +254,8 @@ impl Control {
             Self::Day => c.context.day = n.unwrap_or(7),
             Self::Night => c.context.night = n.unwrap_or(19),
             Self::MaxOpacity => c.context.max_opacity = n.unwrap_or(78),
+            Self::FullOpacity => c.context.full.opacity = n.unwrap_or(100),
+            Self::DeskOpacity => c.context.desk.opacity = n.unwrap_or(0),
             Self::ScreenMargin(_) | Self::ScreenGap(_) | Self::ScreenOpacity(_) => {}
             Self::Zoom => c.bar.buttons.zoom = n.unwrap_or(40),
             Self::ReachIcons => c.bar.buttons.reach = value.unwrap_or(92) as u16,
@@ -380,7 +390,7 @@ impl Editor {
 impl State {
     pub fn color_fields(&mut self) {
         use Swatch::*;
-        for sw in [Fill, End, Border, Secondary, Accent, Active, Open, Minimized, Alert, Upload, Download] {
+        for sw in [Fill, End, Border, Secondary, Accent, Active, Open, Minimized, Alert, Upload, Download, Waves, FullBar, DeskBar] {
             let text = sw.value(&self.cfg, self.editor.scope);
             self.drafts.insert(Field::Hex(sw), TextBox::new(if text == "windows" { "" } else { text }));
         }
