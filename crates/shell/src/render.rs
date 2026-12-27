@@ -87,6 +87,13 @@ pub fn run(args: &[String]) -> Result<()> {
         if has("presets") {
             st.editor.tab = crate::editor::Tab::Presets;
         }
+        if has("months") {
+            st.dates = Dates::Months;
+        }
+        if has("years") {
+            st.dates = Dates::Years;
+        }
+        st.month = has("month");
         if has("nohome") {
             st.cfg.bar.home_tile.select(smooth_core::config::HomeMode::Hidden);
         }

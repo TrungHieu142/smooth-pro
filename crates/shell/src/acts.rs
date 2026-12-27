@@ -273,7 +273,12 @@ impl App {
                 self.st.day = d;
                 self.dirty |= topic::VIEW;
             }
+            Act::Dates(day, dates) => {
+                (self.st.day, self.st.dates) = (day, dates);
+                self.dirty |= topic::VIEW;
+            }
             Act::Month => {
+                self.st.dates = Dates::Days;
                 if self.panel() == Some(&What::Calendar) {
                     self.st.calendar_month ^= true;
                 } else {

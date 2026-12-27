@@ -12,6 +12,8 @@ use smooth_core::{rect, Rect};
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
+/// The tabs above the list, and the gaps.
+const TABS: f32 = 36.0 + 10.0 + 10.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -22,13 +24,13 @@ fn tab(st: &State) -> Option<Tab> {
     let t = tabs(st);
     t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
 }
+/// Always as many as the longest month needs, so that the panel stays as high as it is.
 pub(super) fn weeks(st: &State, full: bool) -> usize {
-    if !full {
-        return 1;
+    if full || st.dates != Dates::Days {
+        6
+    } else {
+        1
     }
-    let first = smooth_core::date::Date::new(st.day.y, st.day.m, 1);
-    let start = first.week_start(st.cfg.general.week_starts_monday);
-    ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
 /// One line of days. `roomy`: in a panel of its own, where two numbers have more room.
 pub(super) fn week_height(st: &State, roomy: bool) -> f32 {
@@ -38,18 +40,15 @@ pub(super) fn week_height(st: &State, roomy: bool) -> f32 {
         40.0
     }
 }
-/// The line about the chosen day.
-pub(super) fn lunar_height(st: &State) -> f32 {
-    if st.cfg.general.shows_lunar() {
-        28.0
-    } else {
-        0.0
-    }
-}
+/// The line below the days: about the chosen one, and the button for the whole month.
+pub(super) const FOOT: f32 = 28.0;
 /// `Âm lịch: 19 tháng 11 năm Bính Ngọ  ·  Giáng sinh`
-fn lunar_text(d: smooth_core::date::Date) -> String {
+fn lunar_text(d: smooth_core::date::Date, short: bool) -> String {
     let l = Lunar::of(d);
     let month = if l.leap { tr("{} (leap)").replace("{}", &l.m.to_string()) } else { l.m.to_string() };
+    if let Some(name) = feast(d).filter(|_| short) {
+        return format!("{}  ·  {name}", tr("Lunar {}").replace("{}", &format!("{}/{month}", l.d)));
+    }
     let day = tr("Lunar day {}, month {}, year {}").replacen("{}", &l.d.to_string(), 1).replacen("{}", &month, 1).replacen("{}", &l.year_name(), 1);
     feast(d).map_or(day.clone(), |name| format!("{day}  ·  {name}"))
 }
@@ -62,7 +61,8 @@ pub(super) fn agenda_height(st: &State) -> f32 {
     }
 }
 
-pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+/// Everything but the list.
+fn fixed_height(st: &State) -> f32 {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
     if h.media && !st.cfg.context.presentation && st.track.is_some() {
@@ -71,12 +71,19 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     if h.timer {
         y += 52.0 + 10.0;
     }
-    if tab(st).is_some() {
-        y += 36.0 + 10.0 + LIST + 10.0;
-    }
     if h.calendar {
-        y += 34.0 + 22.0 + weeks(st, st.month) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+        y += 34.0 + 22.0 + weeks(st, st.month) as f32 * week_height(st, false) + FOOT + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
     }
+    y
+}
+/// The list gets shorter where the screen is too low for all. Next to a whole month it may have to go.
+fn list_height(st: &State, ctx: Ctx) -> Option<f32> {
+    tab(st)?;
+    let room = ctx.h - 24.0 - fixed_height(st) - TABS;
+    (room >= 96.0).then(|| room.min(LIST))
+}
+pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let y = fixed_height(st) + list_height(st, ctx).map_or(0.0, |h| h + TABS);
     (W, y.min(ctx.h - 24.0))
 }
 
@@ -110,7 +117,7 @@ pub fn draw(ui: &mut Ui) {
         timer(ui, a.cut_top(52.0));
         a.cut_top(10.0);
     }
-    if let Some(on) = tab(st) {
+    if let Some((on, height)) = tab(st).zip(list_height(st, ui.ctx)) {
         let items: Vec<_> = tabs(st)
             .into_iter()
             .map(|t| {
@@ -124,7 +131,7 @@ pub fn draw(ui: &mut Ui) {
             .collect();
         ui.segments(a.cut_top(36.0), &items);
         a.cut_top(10.0);
-        let mut list = a.cut_top(LIST);
+        let mut list = a.cut_top(height);
         a.cut_top(10.0);
         if on == Tab::Todo {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
@@ -394,11 +401,13 @@ fn lunar_day(ui: &mut Ui, r: Rect, d: smooth_core::date::Date, on: bool, other: 
     }
     let s = ui.spot(r, &long_date(d), 9.0, Act::Day(d));
     s.role = Role::Radio(on);
-    s.detail = lunar_text(d);
+    s.detail = lunar_text(d, false);
     s.tip = name.map(Into::into);
 }
-pub(super) fn calendar(ui: &mut Ui, mut a: Rect, full: bool, roomy: bool) {
+fn days(ui: &mut Ui, a: &mut Rect, full: bool, roomy: bool) {
     let (st, c) = (ui.st, ui.c);
+    let today = st.today();
+    let monday = st.cfg.general.week_starts_monday;
     let lunar = st.cfg.general.shows_lunar();
     // Sundays and Saturdays stand out where the lunar days do.
     let shade = |d: smooth_core::date::Date, other| match d.weekday() {
@@ -406,22 +415,6 @@ pub(super) fn calendar(ui: &mut Ui, mut a: Rect, full: bool, roomy: bool) {
         5 if lunar => c.good,
         _ => other,
     };
-    let monday = st.cfg.general.week_starts_monday;
-    let today = st.today();
-    let mut head = a.cut_top(34.0);
-    let step = |n: i64| Act::Day(if full { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
-    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
-    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), step(-1));
-    if st.day != today {
-        ui.button(head.cut_right(68.0).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Day(today));
-    }
-    let title = format!("{} {}", month(st.day.m), st.day.y);
-    let w = ui.p.measure(&title, 14.0, 600) + 34.0;
-    let mut t = head.cut_left(w);
-    ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(full);
-    ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
-    ui.text(&title, t, 14.0, 600, c.text);
-
     let first = if full { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
     let names = a.cut_top(22.0).columns(7, 4.0);
     for (i, r) in names.into_iter().enumerate() {
@@ -458,9 +451,84 @@ pub(super) fn calendar(ui: &mut Ui, mut a: Rect, full: bool, roomy: bool) {
             ui.spot(q, &long_date(d), 12.0, Act::Day(d)).role = Role::Radio(on);
         }
     }
-    if roomy && lunar {
-        let line = a.cut_top(lunar_height(st));
-        ui.text(&lunar_text(st.day), rect(line.x + 4.0, line.y + 6.0, line.w - 8.0, 20.0), 12.5, 600, c.warn);
+    let mut line = a.cut_top(FOOT);
+    line.cut_top(4.0);
+    let (glyph, label) = if full { (g::UP, tr("Show one week")) } else { (g::DOWN, tr("Whole month")) };
+    let s = ui.icon_button(line.cut_right(32.0).center(32.0, 24.0), glyph, label, Act::Month);
+    s.role = Role::Toggle(full);
+    s.tip = Some(label.into());
+    if lunar {
+        let whole = lunar_text(st.day, false);
+        let text = if ui.p.measure(&whole, 12.5, 600) > line.w - 12.0 { lunar_text(st.day, true) } else { whole };
+        ui.text(&text, line.inset(4.0, 0.0), 12.5, 600, c.warn);
+    }
+}
+/// The months of a year, or the years of a decade with one before and after it.
+fn choices(ui: &mut Ui, mut a: Rect, decade: i32) {
+    let (st, c) = (ui.st, ui.c);
+    let (today, months) = (st.today(), st.dates == Dates::Months);
+    let height = a.h / 3.0;
+    for row in 0..3 {
+        for (i, r) in a.cut_top(height).inset(0.0, 3.0).columns(4, 6.0).into_iter().enumerate() {
+            let n = row * 4 + i as i32;
+            let to = if months { st.day.add_months(n + 1 - st.day.m as i32) } else { st.day.add_months((decade - 1 + n - st.day.y) * 12) };
+            let (label, on, now, other) = if months {
+                (month(to.m).to_string(), to.m == st.day.m, (to.y, to.m) == (today.y, today.m), false)
+            } else {
+                (to.y.to_string(), to.y == st.day.y, to.y == today.y, !(decade..decade + 10).contains(&to.y))
+            };
+            if on {
+                ui.p.fill(r, 12.0, c.accent);
+            } else {
+                ui.p.fill(r, 12.0, c.card);
+                if now {
+                    ui.p.stroke(r, 12.0, 1.5, c.accent);
+                }
+            }
+            ui.center(&label, r, 13.5, 600, if on { c.on_accent } else if other { c.faint } else { c.text });
+            ui.spot(r, &label, 12.0, Act::Dates(to, if months { Dates::Days } else { Dates::Months })).role = Role::Radio(on);
+        }
+    }
+}
+pub(super) fn calendar(ui: &mut Ui, mut a: Rect, full: bool, roomy: bool) {
+    let (st, c) = (ui.st, ui.c);
+    let today = st.today();
+    let mut head = a.cut_top(34.0);
+    let view = st.dates;
+    let full = full || view != Dates::Days;
+    let decade = st.day.y.div_euclid(10) * 10;
+    let step = |n: i32| {
+        Act::Day(match view {
+            Dates::Days if !full => st.day.add(n as i64 * 7),
+            Dates::Days => st.day.add_months(n),
+            Dates::Months => st.day.add_months(n * 12),
+            Dates::Years => st.day.add_months(n * 120),
+        })
+    };
+    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
+    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), step(-1));
+    if st.day != today || view != Dates::Days {
+        let w = (ui.p.measure(tr("Today"), 13.0, 600) + 32.0).max(68.0);
+        ui.button(head.cut_right(w).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Dates(today, Dates::Days));
+    }
+    let (title, further) = match view {
+        Dates::Days => (format!("{} {}", month(st.day.m), st.day.y), Some((tr("Choose a month"), Dates::Months))),
+        Dates::Months => (st.day.y.to_string(), Some((tr("Choose a year"), Dates::Years))),
+        Dates::Years => (format!("{decade} – {}", decade + 9), None),
+    };
+    let t = head.cut_left(ui.p.measure(&title, 14.0, 600) + 14.0);
+    if let Some((label, next)) = further {
+        let s = ui.spot(t.inset(-4.0, 3.0), label, 9.0, Act::Dates(st.day, next));
+        s.detail = title.clone();
+        s.tip = Some(label.into());
+    }
+    ui.text(&title, rect(t.x + 4.0, t.y, t.w, t.h), 14.0, 600, c.text);
+
+    if view == Dates::Days {
+        days(ui, &mut a, full, roomy);
+    } else {
+        let height = 22.0 + weeks(st, full) as f32 * week_height(st, roomy) + FOOT;
+        choices(ui, a.cut_top(height).inset(0.0, 4.0), decade);
     }
     a.cut_top(8.0);
     let list = st.agenda(st.day);
@@ -491,4 +559,27 @@ pub(super) fn calendar(ui: &mut Ui, mut a: Rect, full: bool, roomy: bool) {
     a.cut_top(8.0);
     let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
     ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_whole_month_fits_on_a_low_screen() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: smooth_core::config::Lang::En, accent: None };
+        let mut st = State::new(Default::default(), look);
+        for h in [768.0, 864.0, 1080.0, 1440.0] {
+            let ctx = Ctx { wrapped: 0, tight: 0, extra: 0, apps: 0, monitor: 0, w: 1920.0, h };
+            for dates in [Dates::Days, Dates::Months] {
+                for month in [false, true] {
+                    (st.dates, st.month) = (dates, month);
+                    let used = fixed_height(&st) + list_height(&st, ctx).map_or(0.0, |l| l + TABS);
+                    assert!(used <= h - 24.0, "{h} {month} {used}");
+                }
+            }
+        }
+        // The list is there where there is room for it.
+        (st.dates, st.month) = (Dates::Days, false);
+        assert_eq!(list_height(&st, Ctx { wrapped: 0, tight: 0, extra: 0, apps: 0, monitor: 0, w: 1920.0, h: 1080.0 }), Some(LIST));
+    }
 }

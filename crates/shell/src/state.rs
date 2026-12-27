@@ -122,6 +122,15 @@ impl Page {
     ];
 }
 
+/// What a calendar offers to choose from. A click on its title goes one further, as in Windows 11.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Dates {
+    #[default]
+    Days,
+    Months,
+    Years,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
@@ -238,6 +247,7 @@ pub enum Act {
     NotesClear,
     CopyCode,
     Day(Date),
+    Dates(Date, Dates),
     Month,
     EventDelete(usize),
     Field(Field),
@@ -486,6 +496,7 @@ pub struct State {
     // The interface itself.
     pub tab: Tab,
     pub day: Date,
+    pub dates: Dates,
     pub month: bool,
     pub calendar_month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
@@ -589,6 +600,7 @@ impl State {
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
+            dates: Dates::Days,
             month: false,
             calendar_month: true,
             drafts: Default::default(),
