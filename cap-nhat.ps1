@@ -26,10 +26,10 @@ function Note([string]$text) { [IO.File]::AppendAllText($log, "$text`r`n") }
 function Say([string]$line) { Note "== $line"; [Console]::Out.WriteLine($line); [Console]::Out.Flush() }
 # Through cmd, because Windows PowerShell takes what a program writes to stderr for an error.
 function Run([string]$command) { Note "> $command"; cmd /d /c "$command >> `"$log`" 2>&1"; $LASTEXITCODE -eq 0 }
-function Git([string]$arguments) { Run "git -C `"$root`" $arguments" }
+function Step-Git([string]$arguments) { Run "git -C `"$root`" $arguments" }
 function Remove-Work {
-    if (Test-Path $work) { [void](Git "worktree remove --force `"$work`"") }
-    [void](Git 'worktree prune')
+    if (Test-Path $work) { [void](Step-Git "worktree remove --force `"$work`"") }
+    [void](Step-Git 'worktree prune')
 }
 function Stop-Update([string]$why, [string]$what = '') { Remove-Work; Say "stop $why $what".Trim(); exit 1 }
 
@@ -54,11 +54,11 @@ try {
     $branch = git -C $root branch --show-current
     if ($dirty -or -not $branch) { Say 'stop unsaved'; exit 1 }
     Remove-Work
-    if (-not (Git "fetch --no-tags `"$From`" refs/tags/v$Version")) { Stop-Update 'fetch' }
+    if (-not (Step-Git "fetch --no-tags `"$From`" refs/tags/v$Version")) { Stop-Update 'fetch' }
     $release = git -C $root rev-parse 'FETCH_HEAD^{commit}'
 
     Say '4'
-    if (-not (Git "worktree add --detach `"$work`" $branch")) { Stop-Update 'merge' }
+    if (-not (Step-Git "worktree add --detach `"$work`" $branch")) { Stop-Update 'merge' }
     if (-not (Run "git -C `"$work`" merge --no-ff --no-edit -m `"Merge Smooth Pro $Version into the personal build`" $release")) {
         $files = @(git -C $work diff --name-only --diff-filter=U | ForEach-Object { Split-Path $_ -Leaf }) -join ', '
         Stop-Update 'merge' $files
@@ -109,7 +109,7 @@ try {
     if ($installed) { explorer.exe $app; Start-Sleep 20 }
     if ($installed -and (Running)) {
         # Only now the merge becomes part of your branch.
-        if (-not (Git "merge --ff-only $merged")) { [void](Git "branch -f cap-nhat-$Version $merged") }
+        if (-not (Step-Git "merge --ff-only $merged")) { [void](Step-Git "branch -f cap-nhat-$Version $merged") }
         Note 'updated'
     }
     else {
@@ -120,7 +120,7 @@ try {
         $memory = if (Test-Path $file) { [IO.File]::ReadAllText($file) | ConvertFrom-Json } else { [pscustomobject]@{} }
         $memory | Add-Member -Force NoteProperty failed $Version
         [IO.File]::WriteAllText($file, ($memory | ConvertTo-Json))
-        [void](Git "branch -f cap-nhat-$Version $merged")
+        [void](Step-Git "branch -f cap-nhat-$Version $merged")
         explorer.exe $app
     }
 }
