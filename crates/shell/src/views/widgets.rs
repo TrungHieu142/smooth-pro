@@ -13,6 +13,8 @@ use smooth_platform::wins::Win;
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
+const RESOURCE_CARD_H: f32 = 60.0;
+const RESOURCE_CARD_GAP: f32 = 6.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -32,6 +34,11 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols as f32 * width + 20.0, (n.div_ceil(cols) as f32 * height + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
+            Island::Memory if st.cfg.bar.resource_cluster => {
+                let rows = resource_cards(st).len().max(1).div_ceil(2);
+                let gaps = rows.saturating_sub(1) as f32 * RESOURCE_CARD_GAP;
+                (500.0, PAD * 2.0 + 34.0 + rows as f32 * RESOURCE_CARD_H + gaps + 12.0)
+            }
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
@@ -76,6 +83,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         _ => return,
     };
     match i {
+        Island::Memory if st.cfg.bar.resource_cluster => resource_panel(ui, a),
         Island::Memory => {
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
@@ -172,6 +180,84 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         _ => {}
     }
+}
+
+fn resource_panel(ui: &mut Ui, mut a: Rect) {
+    let st = ui.st;
+    let c = ui.c;
+    title(ui, &mut a, tr("Resources"), tr("Live"));
+    a.cut_top(8.0);
+    let cards = resource_cards(st);
+    if cards.is_empty() {
+        ui.center(tr("No resources selected"), a.cut_top(66.0), 13.0, 400, c.dim);
+        return;
+    }
+    let rows = cards.len().div_ceil(2);
+    let grid = a.cut_top(rows as f32 * RESOURCE_CARD_H + rows.saturating_sub(1) as f32 * RESOURCE_CARD_GAP);
+    let cells = grid.columns(2, 8.0);
+    for (index, card) in cards.into_iter().enumerate() {
+        let column = index % 2;
+        let row = index / 2;
+        let r = rect(cells[column].x, grid.y + row as f32 * (RESOURCE_CARD_H + RESOURCE_CARD_GAP), cells[column].w, RESOURCE_CARD_H);
+        ui.p.fill(r, 14.0, c.card);
+        ui.p.icon(card.glyph, rect(r.x + 12.0, r.y + 10.0, 24.0, 20.0), 14.0, c.accent);
+        ui.text(&card.label, rect(r.x + 44.0, r.y + 7.0, r.w - 56.0, 18.0), 12.0, 600, c.dim);
+        match card.value {
+            ResourceCardValue::Text(value) => {
+                ui.right(&value, rect(r.x + 12.0, r.y + 28.0, r.w - 24.0, 20.0), 15.0, 600, load_color(&c, card.fraction.unwrap_or(0.0)));
+            }
+            ResourceCardValue::Network { down, up } => {
+                let y = r.y + 29.0;
+                let half = r.w * 0.5;
+                ui.text("↓", rect(r.x + 12.0, y, 14.0, 18.0), 11.5, 600, c.accent);
+                ui.right(&down, rect(r.x + 27.0, y, half - 31.0, 18.0), 11.5, 500, c.text);
+                ui.text("↑", rect(r.x + half + 1.0, y, 14.0, 18.0), 11.5, 600, c.good);
+                ui.right(&up, rect(r.x + half + 16.0, y, half - 28.0, 18.0), 11.5, 500, c.text);
+            }
+        }
+        if let Some(fraction) = card.fraction {
+            let track = rect(r.x + 12.0, r.bottom() - 5.0, r.w - 24.0, 2.0);
+            ui.p.fill(track, 1.0, c.track);
+            ui.p.fill(rect(track.x, track.y, track.w * fraction.clamp(0.0, 1.0), track.h), 1.0, load_color(&c, fraction));
+        }
+    }
+}
+
+struct ResourceCard {
+    label: String,
+    value: ResourceCardValue,
+    glyph: char,
+    fraction: Option<f32>,
+}
+
+enum ResourceCardValue {
+    Text(String),
+    Network { down: String, up: String },
+}
+
+fn resource_cards(st: &State) -> Vec<ResourceCard> {
+    let mut cards = Vec::new();
+    let ram = st.stats.mem_used as f32 / st.stats.mem_total.max(1) as f32;
+    if st.cfg.bar.resource_shows(Island::Cpu) {
+        cards.push(ResourceCard { label: "CPU".into(), value: ResourceCardValue::Text(percent(st.stats.cpu)), glyph: g::CPU, fraction: Some(st.stats.cpu) });
+    }
+    if st.cfg.bar.resource_shows(Island::Memory) {
+        cards.push(ResourceCard { label: "RAM".into(), value: ResourceCardValue::Text(percent(ram)), glyph: g::MEMORY, fraction: Some(ram) });
+    }
+    if st.cfg.bar.resource_shows(Island::Disk) {
+        let disk = st.disk().map_or_else(|| "—".into(), |d| bytes(d.free));
+        let used = st.disk().map_or(0.0, |d| 1.0 - d.free as f32 / d.total.max(1) as f32);
+        cards.push(ResourceCard { label: tr("Disk").into(), value: ResourceCardValue::Text(disk), glyph: g::DISK, fraction: Some(used) });
+    }
+    if st.cfg.bar.resource_shows(Island::Network) {
+        let (down, up) = st.network_rate();
+        cards.push(ResourceCard { label: tr("Network").into(), value: ResourceCardValue::Network { down: speed(down), up: speed(up) }, glyph: g::NETWORK, fraction: None });
+    }
+    if st.cfg.bar.resource_shows(Island::Ai) {
+        let (value, used) = on_bar(st).next().map_or(("—".into(), 0.0), |(_, w)| (percent(st.cfg.ai.shown(w.used / 100.0)), w.used / 100.0));
+        cards.push(ResourceCard { label: tr("AI limits").into(), value: ResourceCardValue::Text(value), glyph: g::BOLT, fraction: Some(used) });
+    }
+    cards
 }
 
 fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
@@ -321,9 +407,19 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     // The program of that service lends its icon, if it is here.
     let app = st.apps.iter().find(|a| a.name.eq_ignore_ascii_case(&p.maker)).or_else(|| st.apps.iter().find(|a| a.name.starts_with(&p.maker)));
     let icon = h.cut_left(22.0);
-    match app {
-        Some(a) => ui.picture(&IconRef::App(a.id.clone()), icon),
-        None => letter(ui.p, &c, &p.maker, icon),
+    let logo = match p.id.to_ascii_lowercase().as_str() {
+        "claude" => Some("logo:claude"),
+        "codex" => Some("logo:codex"),
+        "openai" | "gpt" => Some("logo:openai"),
+        _ => None,
+    };
+    if let Some(key) = logo {
+        ui.picture(&IconRef::File(key.into()), icon);
+    } else {
+        match app {
+            Some(a) => ui.picture(&IconRef::App(a.id.clone()), icon),
+            None => letter(ui.p, &c, &p.maker, icon),
+        }
     }
     h.cut_left(9.0);
     if now - p.seen > 1800 {

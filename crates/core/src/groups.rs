@@ -193,7 +193,21 @@ impl Catalog<'_> {
             if let Some(p) = &info {
                 out.profiles.insert(w.handle, format!("profile:{}", p.id));
             }
+            let missing_info = info.is_none();
             let (mut b, mut mode) = self.resolve(&old_id, info, w.exe);
+            // Chromium can briefly omit the AUMID while a profile window is being
+            // activated. Keep the previous profile identity during that gap so the
+            // taskbar slot does not jump to an unknown/executable group and back.
+            if missing_info {
+                if let Some(browser) = browser_exe(w.exe).filter(|b| b.mode(self.rules) == GroupMode::Profile) {
+                    if let Some(previous_id) = previous.owners.get(&w.handle) {
+                        if let Some(previous_button) = previous.buttons.get(previous_id).filter(|button| button.profile && button.browser == Some(browser)) {
+                            b = previous_button.clone();
+                            mode = GroupMode::Profile;
+                        }
+                    }
+                }
+            }
             if b.browser.is_none() {
                 if let Some(browser) = browser_exe(w.exe) {
                     let pref = browser.mode(self.rules);
@@ -363,5 +377,27 @@ mod tests {
         windows[1] = window(2, "Chrome.UserData.Profile2");
         groups.arrange(&mut order, &windows, &[], &preferred);
         assert_eq!(order, preferred);
+    }
+
+    #[test]
+    fn a_temporary_missing_aumid_keeps_the_profile_slot() {
+        let rules = Grouping { chrome: GroupMode::Profile, ..Default::default() };
+        let catalog = Catalog { apps: &[("Chrome", EXE)], shortcuts: &[], rules: &rules };
+        let stable = [window(1, "Chrome.UserData.Profile1"), window(2, "Chrome.UserData.Profile2")];
+        let mut groups = catalog.project(&[], &stable, &Groups::default());
+        let mut order = vec![];
+        let first = groups.arrange(&mut order, &stable, &[], &[]);
+        let expected = order.clone();
+        let profile_one = groups.owners[&1].clone();
+        let profile_two = groups.owners[&2].clone();
+        assert_eq!(first.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), expected.iter().map(String::as_str).collect::<Vec<_>>());
+
+        let transient = [window(2, ""), window(1, "Chrome.UserData.Profile1")];
+        groups = catalog.project(&[], &transient, &groups);
+        let second = groups.arrange(&mut order, &transient, &[], &[]);
+        assert_eq!(order, expected);
+        assert_eq!(groups.owners[&1], profile_one);
+        assert_eq!(groups.owners[&2], profile_two);
+        assert_eq!(second.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), expected.iter().map(String::as_str).collect::<Vec<_>>());
     }
 }

@@ -147,7 +147,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let mut order = bar.arranged(pinned);
     if let Some(display) = st.display(ctx.monitor) {
         for (&i, &on) in &display.enabled {
-            if on && !order.contains(&i) {
+            if on && !order.contains(&i) && !bar.folded(i) {
                 let after = bar.order.iter().take_while(|&&x| x != i).filter_map(|k| order.iter().position(|x| x == k)).last();
                 let at = after.map_or_else(|| order.iter().position(|t| t.system()).unwrap_or(order.len()), |p| p + 1);
                 order.insert(at, i);
@@ -375,7 +375,8 @@ pub fn rail(st: &State, ctx: Ctx, places: &[(Island, Rect)]) -> (Rect, Vec<f32>)
     let last = places.last().unwrap().1;
     let edge_to_edge = g.edge_to_edge && g.shape != smooth_core::config::BarShape::Islands;
     let (x, w) = if g.stretch || edge_to_edge { (0.0, ctx.w) } else { (first.x, last.right() - first.x) };
-    let h = st.cfg.bar.height();
+    // At the edge there is nothing left between the bar and the windows either.
+    let h = if edge_to_edge { st.row_height(ctx.monitor) + over(st, ctx.monitor) } else { st.cfg.bar.height() };
     let y = if st.edge(ctx.monitor) == Edge::Top { st.below(ctx.monitor) } else { ctx.h - st.below(ctx.monitor) - h };
     // None within a group.
     let apart = places.windows(2).filter(|p| p[1].1.x - p[0].1.right() > 0.5);
@@ -441,8 +442,8 @@ mod tests {
 
         st.cfg.bar.geometry.edge_to_edge = true;
         let flush = rail(&st, ctx, &places).0;
-        assert_eq!((flush.x, flush.w, flush.y), (0.0, 1920.0, 1040.0));
-        assert_eq!(strip(&st, ctx), st.cfg.bar.home_height() + 4.0);
+        assert_eq!((flush.x, flush.w, flush.y), (0.0, 1920.0, 1036.0));
+        assert_eq!((flush.h, strip(&st, ctx)), (44.0, st.cfg.bar.home_height() + 4.0));
     }
     #[test]
     fn physical_margins_match_on_fractional_dpi_and_widget_overflow() {

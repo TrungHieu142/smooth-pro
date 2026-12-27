@@ -232,6 +232,8 @@ pub struct Bar {
     pub compact_widgets: bool,
     /// The other tiles get narrower when there are many apps, before any app has to go to "More".
     pub make_room: bool,
+    /// Show CPU, RAM, Disk, Network and AI usage together in one compact tile.
+    pub resource_cluster: bool,
     pub lock_order: bool,
     /// Includes widgets switched off after arranging them, so they return to their slots.
     pub order: Vec<Island>,
@@ -703,11 +705,57 @@ impl Bar {
     }
 
     pub fn shows(&self, i: Island) -> bool {
+        if self.resource_cluster && i == Island::Memory {
+            return [Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai].iter().any(|w| self.resource_shows(*w));
+        }
+        if self.resource_cluster && [Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai].contains(&i) {
+            return self.resource_shows(i);
+        }
         self.order.contains(&i) && !self.hidden_widgets.contains(&i)
+    }
+
+    /// Is it a part of the resource cluster instead of a tile?
+    pub fn folded(&self, i: Island) -> bool {
+        self.resource_cluster && matches!(i, Island::Cpu | Island::Disk | Island::Network | Island::Ai)
+    }
+    /// Whether one metric is visible inside the resource cluster.
+    pub fn resource_shows(&self, i: Island) -> bool {
+        matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::Ai) && self.order.contains(&i) && !self.hidden_widgets.contains(&i)
+    }
+
+    /// Toggle one metric without changing the visibility of the other cluster metrics.
+    pub fn toggle_resource(&mut self, i: Island) {
+        if !matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::Ai) {
+            return;
+        }
+        if self.resource_shows(i) {
+            self.hidden_widgets.push(i);
+        } else if self.order.contains(&i) {
+            self.hidden_widgets.retain(|w| *w != i);
+        } else {
+            let at = self.order.iter().rposition(|w| !w.system()).map_or(0, |p| p + 1);
+            self.order.insert(at, i);
+        }
     }
 
     pub fn toggle_widget(&mut self, i: Island) {
         if i.fixed() || i.system() {
+            return;
+        }
+        if self.resource_cluster && i == Island::Memory {
+            let resources = [Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai];
+            let visible = resources.iter().any(|w| self.resource_shows(*w));
+            if visible {
+                for w in resources {
+                    if self.order.contains(&w) && !self.hidden_widgets.contains(&w) {
+                        self.hidden_widgets.push(w);
+                    }
+                }
+            } else {
+                for w in resources {
+                    self.hidden_widgets.retain(|hidden| *hidden != w);
+                }
+            }
             return;
         }
         if self.shows(i) {
@@ -729,7 +777,7 @@ impl Bar {
     }
     /// Does it share its background with another tile that is switched on?
     pub fn grouped(&self, i: Island) -> bool {
-        self.group(i).is_some_and(|g| g.iter().any(|&o| o != i && self.shows(o)))
+        self.group(i).is_some_and(|g| g.iter().any(|&o| o != i && self.shows(o) && !self.folded(o)))
     }
     /// The members of a group stand where its first one is.
     fn gather(&self, order: &mut Vec<Island>) {
@@ -784,6 +832,15 @@ impl Bar {
     /// The same order is used by the bar, the drag preview and Settings.
     pub fn arranged(&self, pin_tray: bool) -> Vec<Island> {
         let mut order: Vec<_> = self.order.iter().copied().filter(|i| !self.hidden_widgets.contains(i)).collect();
+        if self.resource_cluster {
+            use Island::*;
+            let resource = [Memory, Cpu, Disk, Network, Ai];
+            if resource.iter().any(|i| order.contains(i)) {
+                let at = order.iter().position(|i| resource.contains(i)).unwrap_or(0);
+                order.retain(|i| !resource.contains(i));
+                order.insert(at.min(order.len()), Memory);
+            }
+        }
         if !pin_tray && !order.contains(&Island::Tray) {
             let at = order.iter().position(|i| *i == Island::Status).unwrap_or(0);
             order.insert(at, Island::Tray);
@@ -1088,6 +1145,7 @@ impl Default for Bar {
             buttons: AppButtons::default(),
             compact_widgets: false,
             make_room: true,
+            resource_cluster: false,
             lock_order: false,
             order: vec![Disk, Memory, Cpu, Pill, Apps, Ai, Status],
             hidden_widgets: vec![],
@@ -1407,6 +1465,54 @@ mod tests {
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn resource_cluster_keeps_the_resource_block_in_one_slot() {
+        use Island::*;
+        let mut c = Config::default();
+        c.bar.resource_cluster = true;
+        c.bar.order.push(Network);
+        c.bar.hidden_widgets = vec![Memory, Cpu, Disk, Network];
+        assert_eq!(c.bar.arranged(false), [Pill, Apps, Memory, Tray, Status]);
+        assert!(c.bar.shows(Memory));
+        c.bar.hidden_widgets.push(Ai);
+        assert_eq!(c.bar.arranged(false), [Pill, Apps, Tray, Status]);
+        assert!(!c.bar.shows(Memory));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn a_resource_cluster_stays_in_the_group_of_the_memory_tile() {
+        use Island::*;
+        let mut c = Config::default();
+        c.bar.order = vec![Pill, Memory, Cpu, Disk, Apps, Status];
+        c.bar.geometry.groups = vec![vec![Pill, Memory, Cpu]];
+        c.bar.resource_cluster = true;
+        assert_eq!(c.bar.arranged(false), [Pill, Memory, Apps, Tray, Status]);
+        assert!(c.bar.grouped(Pill) && c.bar.same_group(Pill, Memory));
+        c.bar.geometry.groups = vec![vec![Memory, Cpu]];
+        assert!(!c.bar.grouped(Memory), "its other members are inside of it");
+        // The other layout does not have to have one.
+        c.arrange(Layout::Windows);
+        c.bar.resource_cluster = false;
+        c.arrange(Layout::Tiles);
+        assert!(c.bar.resource_cluster);
+    }
+    #[test]
+    fn resource_cluster_can_toggle_each_metric_without_hiding_the_group() {
+        use Island::*;
+        let mut c = Config::default();
+        c.bar.resource_cluster = true;
+        c.bar.order = vec![Pill, Apps, Cpu, Memory, Disk, Network, Ai, Status];
+        assert!(c.bar.shows(Memory));
+        c.bar.toggle_resource(Network);
+        assert!(!c.bar.resource_shows(Network));
+        assert!(c.bar.shows(Memory));
+        assert_eq!(c.bar.arranged(false), [Pill, Apps, Memory, Tray, Status]);
+        c.bar.toggle_widget(Memory);
+        assert!(!c.bar.shows(Memory));
+        assert_eq!(c.bar.arranged(false), [Pill, Apps, Tray, Status]);
     }
 
     #[test]

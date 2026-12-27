@@ -171,18 +171,14 @@ impl Lister {
 
 /// What Win+D does: show the desktop, or bring the windows back.
 pub fn toggle_desktop() -> windows::core::Result<()> {
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
-    use windows::Win32::UI::Shell::{IShellDispatch4, Shell};
     /// The command of Explorer's own taskbar.
     const TOGGLE_DESKTOP: usize = 407;
-    unsafe {
-        // Windows' function for it sends this to the first taskbar it finds, which is our tray host. So ask the real one.
-        if let Some(bar) = crate::taskbar::explorer_bars().into_iter().find(|h| class(*h) == "Shell_TrayWnd") {
-            return PostMessageW(Some(bar), WM_COMMAND, WPARAM(TOGGLE_DESKTOP), LPARAM(0));
-        }
-        let shell: IShellDispatch4 = CoCreateInstance(&Shell, None, CLSCTX_ALL)?;
-        shell.ToggleDesktop()
+    // Win+D is also a key of ours, and Windows' function for it asks the first taskbar it finds, which is our tray host.
+    if let Some(bar) = crate::taskbar::explorer_bars().into_iter().find(|h| class(*h) == "Shell_TrayWnd") {
+        return unsafe { PostMessageW(Some(bar), WM_COMMAND, WPARAM(TOGGLE_DESKTOP), LPARAM(0)) };
     }
+    crate::keys::toggle_desktop();
+    Ok(())
 }
 
 pub fn foreground() -> isize {

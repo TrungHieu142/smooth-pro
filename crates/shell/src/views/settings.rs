@@ -479,51 +479,51 @@ fn rows(l: &mut List, p: Page) {
             }
             l.button(tr("Group Chrome windows"), tr("One icon per app, profile or window"), tr("Configure"), Act::Open(What::Settings(Page::Apps)));
             l.pick(tr("System tray"), "", picks!(cfg.tray.align_right, tray.align_right; tr("With taskbar") => false, tr("Right edge") => true));
-            let tile = &cfg.bar.home_tile;
+            let home_tile = &cfg.bar.home_tile;
             l.section(tr("Home"));
-            l.switch(tr("Show Home tile"), "", tile.mode != HomeMode::Hidden, Act::Set(Rc::new(|c| c.bar.home_tile.toggle())));
-            if tile.mode != HomeMode::Hidden {
+            l.switch(tr("Show Home tile"), "", home_tile.mode != HomeMode::Hidden, Act::Set(Rc::new(|c| c.bar.home_tile.toggle())));
+            if home_tile.mode != HomeMode::Hidden {
                 l.pick(
                     tr("Home display"),
                     "",
                     &[
-                        (tr("Greeting"), tile.mode == HomeMode::Greeting, Rc::new(|c| c.bar.home_tile.select(HomeMode::Greeting))),
-                        (tr("Icon only"), tile.mode == HomeMode::Icon, Rc::new(|c| c.bar.home_tile.select(HomeMode::Icon))),
-                        (tr("Hide when idle"), tile.mode == HomeMode::Activity, Rc::new(|c| c.bar.home_tile.select(HomeMode::Activity))),
+                        (tr("Greeting"), home_tile.mode == HomeMode::Greeting, Rc::new(|c| c.bar.home_tile.select(HomeMode::Greeting))),
+                        (tr("Icon only"), home_tile.mode == HomeMode::Icon, Rc::new(|c| c.bar.home_tile.select(HomeMode::Icon))),
+                        (tr("Hide when idle"), home_tile.mode == HomeMode::Activity, Rc::new(|c| c.bar.home_tile.select(HomeMode::Activity))),
                     ],
                 );
-                if tile.mode == HomeMode::Greeting {
+                if home_tile.mode == HomeMode::Greeting {
                     l.pick(
                         tr("When idle"),
                         "",
                         &[
-                            (tr("Greeting"), tile.idle == HomeIdle::Greeting, Rc::new(|c| c.bar.home_tile.idle = HomeIdle::Greeting)),
-                            (tr("Date"), tile.idle == HomeIdle::Date, Rc::new(|c| c.bar.home_tile.idle = HomeIdle::Date)),
-                            (tr("Clock"), tile.idle == HomeIdle::Clock, Rc::new(|c| c.bar.home_tile.idle = HomeIdle::Clock)),
-                            (tr("Text"), tile.idle == HomeIdle::Custom, Rc::new(|c| c.bar.home_tile.idle = HomeIdle::Custom)),
+                            (tr("Greeting"), home_tile.idle == HomeIdle::Greeting, Rc::new(|c| c.bar.home_tile.idle = HomeIdle::Greeting)),
+                            (tr("Date"), home_tile.idle == HomeIdle::Date, Rc::new(|c| c.bar.home_tile.idle = HomeIdle::Date)),
+                            (tr("Clock"), home_tile.idle == HomeIdle::Clock, Rc::new(|c| c.bar.home_tile.idle = HomeIdle::Clock)),
+                            (tr("Text"), home_tile.idle == HomeIdle::Custom, Rc::new(|c| c.bar.home_tile.idle = HomeIdle::Custom)),
                         ],
                     );
-                    if tile.idle == HomeIdle::Custom {
+                    if home_tile.idle == HomeIdle::Custom {
                         l.field(tr("Custom text"), "", Field::HomeText, tr("Home"));
                     }
-                    l.toggle(tr("Show name in greeting"), "", tile.show_name, |c| c.bar.home_tile.show_name ^= true);
+                    l.toggle(tr("Show name in greeting"), "", home_tile.show_name, |c| c.bar.home_tile.show_name ^= true);
                 }
             } else {
                 l.note(tr("Right-click Start to open Home. The row uses the space of the hidden tile."));
             }
-            if matches!(tile.mode, HomeMode::Hidden | HomeMode::Activity) {
+            if matches!(home_tile.mode, HomeMode::Hidden | HomeMode::Activity) {
                 l.pick(
                     tr("Short alerts"),
                     tr("Volume, codes and notifications"),
                     &[
-                        (tr("System tray"), tile.transient == Popups::Tray, Rc::new(|c| c.bar.home_tile.transient = Popups::Tray)),
-                        (tr("Center"), tile.transient == Popups::Center, Rc::new(|c| c.bar.home_tile.transient = Popups::Center)),
-                        (tr("Off"), tile.transient == Popups::Off, Rc::new(|c| c.bar.home_tile.transient = Popups::Off)),
+                        (tr("System tray"), home_tile.transient == Popups::Tray, Rc::new(|c| c.bar.home_tile.transient = Popups::Tray)),
+                        (tr("Center"), home_tile.transient == Popups::Center, Rc::new(|c| c.bar.home_tile.transient = Popups::Center)),
+                        (tr("Off"), home_tile.transient == Popups::Off, Rc::new(|c| c.bar.home_tile.transient = Popups::Off)),
                     ],
                 );
             }
-            if !matches!(tile.mode, HomeMode::Activity | HomeMode::Hidden) || tile.transient != Popups::Off {
-                l.adjust(tr("Volume popup"), "", tile.volume_ms.into(), Control::VolumeTime, " ms");
+            if !matches!(home_tile.mode, HomeMode::Activity | HomeMode::Hidden) || home_tile.transient != Popups::Off {
+                l.adjust(tr("Volume popup"), "", home_tile.volume_ms.into(), Control::VolumeTime, " ms");
             }
             l.button(tr("Home panel"), "", tr("Configure"), Act::Open(What::Settings(Page::Home)));
             order_rows(l);
@@ -532,6 +532,20 @@ fn rows(l: &mut List, p: Page) {
             l.pixels(tr("Space between tiles"), cfg.bar.spacing as f32, Bar::SPACING_MIN as f32, Bar::SPACING_MAX as f32, Slide::Spacing);
             l.toggle(tr("Make room for apps"), tr("Other tiles get narrower when many apps are open"), cfg.bar.make_room, |c| c.bar.make_room ^= true);
             l.toggle(tr("Compact widgets"), tr("Shorter CPU, RAM and disk readings"), cfg.bar.compact_widgets, |c| c.bar.compact_widgets ^= true);
+            l.toggle(tr("Resource cluster"), tr("Group CPU, RAM, Disk, Network and AI limits in one tile"), cfg.bar.resource_cluster, |c| c.bar.resource_cluster ^= true);
+            if cfg.bar.resource_cluster {
+                l.section(tr("Cluster contents"));
+                l.note(tr("Choose which metrics appear inside the resource cluster."));
+                for i in [Island::Cpu, Island::Memory, Island::Disk, Island::Network, Island::Ai] {
+                    let shown = cfg.bar.resource_shows(i);
+                    let name = tile(i).1;
+                    l.switch(name, tr("Show in the resource cluster"), shown, Act::Set(Rc::new(move |c| c.bar.toggle_resource(i))));
+                }
+            }
+            l.section(tr("Status icons"));
+            l.switch(tr("Network icon"), tr("Show the network status in the system tray"), cfg.tray.network, Act::Set(Rc::new(|c| c.tray.network ^= true)));
+            l.switch(tr("Battery icon"), tr("Show battery and charging status in the system tray"), cfg.tray.battery, Act::Set(Rc::new(|c| c.tray.battery ^= true)));
+            l.button(tr("More status icons"), tr("Volume, language, clock, notifications and desktop"), tr("Configure"), Act::Open(What::Settings(Page::SystemTray)));
             if cfg.bar.shows(Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Used space")=>DiskShows::Used, tr("Activity") => DiskShows::Activity));
             }

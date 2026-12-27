@@ -246,6 +246,7 @@ pub enum Act {
     Result(usize),
     Session(Session),
     Wifi(bool),
+    RefreshWifi,
     Bluetooth(bool),
     Connect(String, bool),
     Disconnect,
@@ -488,6 +489,8 @@ pub struct State {
     pub month: bool,
     pub calendar_month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
+    /// Text that the active Windows IME is still composing.
+    pub ime: String,
     pub field: Option<Field>,
     /// The source and current destination of a move in Settings. Only a drop changes the file.
     pub arranging: Option<(Island, Island)>,
@@ -589,6 +592,7 @@ impl State {
             month: false,
             calendar_month: true,
             drafts: Default::default(),
+            ime: String::new(),
             field: None,
             arranging: None,
             results: vec![],
@@ -653,13 +657,31 @@ impl State {
                     };
                 }
             }
-            self.cfg.bar.icons.get(&button.key).unwrap_or(&button.icon)
+            if let Some(custom) = self.cfg.bar.icons.get(&button.key) {
+                custom
+            } else if button.profile {
+                button.browser.map_or(&button.icon, |browser| browser.name())
+            } else {
+                &button.icon
+            }
         });
         let icons = self.icons.borrow();
         match icons.get(key) {
             Some(i) => i.clone(),
             None => {
                 self.wanted.borrow_mut().insert(key.to_string());
+                None
+            }
+        }
+    }
+    /// The local avatar belonging to a browser profile, if it has been loaded.
+    pub fn profile_avatar(&self, id: &str) -> Option<Rc<Bitmap>> {
+        let button = self.groups.buttons.get(id).filter(|b| b.profile)?;
+        let key = format!("profile-avatar:{}", button.key);
+        match self.icons.borrow().get(&key) {
+            Some(image) => image.clone(),
+            None => {
+                self.wanted.borrow_mut().insert(key);
                 None
             }
         }

@@ -250,6 +250,14 @@ pub fn notifications() {
     }
 }
 
+/// Ask the Windows shell to show or restore the desktop, exactly like Win + D.
+/// Sending the shortcut keeps this working while another shell window owns focus.
+pub fn toggle_desktop() {
+    unsafe {
+        SendInput(&[press(VK_LWIN, false), press(VK_D, false), press(VK_D, true), press(VK_LWIN, true)], size_of::<INPUT>() as i32);
+    }
+}
+
 /// Press Ctrl+V for the user.
 pub fn paste() {
     unsafe {

@@ -1,5 +1,23 @@
 # Changes
 
+## 1.0.6 — Smooth Pro resource and IME search update
+
+### English
+
+- Improved the compact Resource panel layout with aligned cards, progress tracks and clearer Network download/upload values.
+- Rendered Windows IME composition inline in custom text fields so Vietnamese input no longer opens a separate floating composition box.
+- Kept committed IME text connected to Start Search and added Escape handling for unfinished composition.
+- Added a Wi-Fi Refresh action that waits for Windows to finish scanning before updating the network list.
+- Kept Chrome and Chromium profile slots stable during temporary Windows identity gaps and displayed local profile avatars.
+
+### Tiếng Việt
+
+- Tối ưu layout của Resource panel với các card gọn hơn, thanh tiến trình thẳng hàng và giá trị download/upload của Network rõ hơn.
+- Hiển thị phần chữ đang ghép của Windows IME trực tiếp trong text field để bộ gõ tiếng Việt không mở thêm ô tạm nổi.
+- Giữ kết nối ký tự IME đã commit với Start Search và thêm xử lý Esc cho phần chữ đang ghép.
+- Thêm nút Refresh Wi-Fi và chờ Windows quét xong trước khi cập nhật danh sách mạng.
+- Giữ ổn định vị trí profile Chrome và Chromium khi Windows tạm thiếu identity, đồng thời hiển thị avatar profile cục bộ.
+
 ## 1.0.5 — Smooth Pro Taskbar shape hotfix
 
 ### English

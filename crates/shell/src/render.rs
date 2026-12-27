@@ -55,6 +55,9 @@ pub fn run(args: &[String]) -> Result<()> {
                 "focus" => BuiltIn::Focus,
                 "classic" => BuiltIn::Classic,
                 "liquid" => BuiltIn::Liquid,
+                "aurora" => BuiltIn::Aurora,
+                "edge" => BuiltIn::Edge,
+                "studio" => BuiltIn::Studio,
                 _ => BuiltIn::Midnight,
             };
             id.make(&st.cfg).apply(&mut st.cfg, Parts::ALL);
@@ -735,6 +738,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         wireless: true,
         bars: 3,
         wifi: Some(true),
+        scanning: false,
         bluetooth: Some(true),
         networks: vec![wifi("Lighthouse", 90, true, true, true), wifi("Harbour Guest", 70, false, false, false), wifi("Library", 40, true, false, false)],
         blocked: false,

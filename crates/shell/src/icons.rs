@@ -9,16 +9,28 @@ pub static SIZE: AtomicI32 = AtomicI32::new(64);
 /// Pictures that came with notifications.
 pub const FACE: &str = "face:";
 
+/// A locally cached browser profile picture, keyed by the stable group id.
+const PROFILE_AVATAR: &str = "profile-avatar:";
+
 /// Pictures to look at closely: only a few of them are kept.
 pub const BIG: &str = "big:";
 
+const CLAUDE_LOGO: &[u8] = include_bytes!("../res/claude.png");
+const OPENAI_LOGO: &[u8] = include_bytes!("../res/openai.png");
+
 /// Whether a picture that is missing now may be there in a moment: icons of apps, not of files or the tray.
 pub fn may_come(key: &str) -> bool {
-    !key.is_empty() && !["preview:", BIG, "wall:", FACE, "tray:"].iter().any(|p| key.starts_with(p)) && (!key.contains(":\\") || key.to_ascii_lowercase().ends_with(".exe"))
+    !key.is_empty() && !["preview:", BIG, "wall:", FACE, PROFILE_AVATAR, "logo:", "tray:"].iter().any(|p| key.starts_with(p)) && (!key.contains(":\\") || key.to_ascii_lowercase().ends_with(".exe"))
 }
 
 /// Slow; runs on a worker thread.
 pub fn load(key: &str) -> Option<Pixels> {
+    if key == "logo:claude" {
+        return image::decode(CLAUDE_LOGO, 96).ok();
+    }
+    if matches!(key, "logo:openai" | "logo:codex" | "logo:gpt") {
+        return image::decode(OPENAI_LOGO, 96).ok();
+    }
     if let Some(p) = key.strip_prefix("preview:") {
         return apps::preview(p, 256);
     }
@@ -31,6 +43,9 @@ pub fn load(key: &str) -> Option<Pixels> {
     if let Some(p) = key.strip_prefix(FACE) {
         return image::load(p, 128).ok();
     }
+    if let Some(profile) = key.strip_prefix(PROFILE_AVATAR) {
+        return profile_avatar(profile);
+    }
     if key.starts_with("tray:") || key.is_empty() {
         return None;
     }
@@ -42,6 +57,56 @@ pub fn load(key: &str) -> Option<Pixels> {
     apps::icon(key, SIZE.load(Relaxed)).or_else(|| apps::sender_icon(key))
 }
 
+fn profile_avatar(key: &str) -> Option<Pixels> {
+    let (_, id) = key.split_once(':')?;
+    let lower = id.to_ascii_lowercase();
+    let (family, suffix) = lower.split_once(".userdata.")?;
+    let directory = match suffix {
+        "default" => "Default".to_string(),
+        s if s.starts_with("profile") && s[7..].bytes().all(|b| b.is_ascii_digit()) => format!("Profile {}", &s[7..]),
+        _ => return None,
+    };
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    let roots = match family {
+        "chrome" => ["Google\\Chrome\\User Data"],
+        "chrome.beta" => ["Google\\Chrome Beta\\User Data"],
+        "chrome.dev" => ["Google\\Chrome Dev\\User Data"],
+        "chrome.sxs" => ["Google\\Chrome SxS\\User Data"],
+        "chromebeta" => ["Google\\Chrome Beta\\User Data"],
+        "chromedev" => ["Google\\Chrome Dev\\User Data"],
+        "chromesxs" => ["Google\\Chrome SxS\\User Data"],
+        "msedge" => ["Microsoft\\Edge\\User Data"],
+        "msedge.beta" => ["Microsoft\\Edge Beta\\User Data"],
+        "msedge.dev" => ["Microsoft\\Edge Dev\\User Data"],
+        "msedge.sxs" => ["Microsoft\\Edge SxS\\User Data"],
+        "brave" | "bravesoftware.brave-browser" => ["BraveSoftware\\Brave-Browser\\User Data"],
+        "brave.beta" => ["BraveSoftware\\Brave-Browser-Beta\\User Data"],
+        "brave.dev" => ["BraveSoftware\\Brave-Browser-Dev\\User Data"],
+        "brave.nightly" => ["BraveSoftware\\Brave-Browser-Nightly\\User Data"],
+        _ => return None,
+    };
+    let names = ["Google Profile Picture.png", "Google Profile.ico", "Edge Profile Picture.png", "Edge Profile.ico", "Brave Profile Picture.png", "Brave Profile.ico", "Profile Picture.png"];
+    let dir = std::path::Path::new(&local).join(roots[0]).join(directory);
+    let path = names.iter().map(|name| dir.join(name)).find(|path| path.is_file())?;
+    let mut pixels = image::load(path.to_string_lossy().as_ref(), 96).ok()?;
+    round(&mut pixels);
+    Some(pixels)
+}
+
+fn round(p: &mut Pixels) {
+    let (w, h) = (p.w as f32, p.h as f32);
+    let (cx, cy, radius) = (w / 2.0, h / 2.0, w.min(h) / 2.0);
+    for (i, pixel) in p.bgra.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let x = i as u32 % p.w;
+        let y = i as u32 / p.w;
+        let dx = x as f32 + 0.5 - cx;
+        let dy = y as f32 + 0.5 - cy;
+        if dx * dx + dy * dy > radius * radius {
+            *pixel = [0; 4];
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,6 +116,6 @@ mod tests {
         assert!(may_come("Microsoft.Office.WINWORD.EXE.15"));
         assert!(may_come(r"{6D809377-6AF0-444B-8957-A3773F02200E}\Cloudflare\Cloudflare WARP.exe"));
         assert!(may_come(r"D:\Steam\steam.exe"));
-        assert!(["", "tray:1", "face:x.png", "wall:x.jpg", r"preview:C:\a.exe", r"C:\a.png"].iter().all(|k| !may_come(k)));
+        assert!(["", "tray:1", "face:x.png", "wall:x.jpg", r"preview:C:\a.exe", r"C:\a.png", "profile-avatar:profile:chrome.userdata.default", "logo:claude"].iter().all(|k| !may_come(k)));
     }
 }

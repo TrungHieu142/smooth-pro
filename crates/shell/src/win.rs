@@ -36,6 +36,11 @@ pub enum Ev {
     Key(u16, bool),
     Shortcut(u8),
     Char(char),
+    /// A Windows IME composition and any text it committed.
+    Ime {
+        composition: String,
+        result: String,
+    },
     Active(isize, bool),
     /// The shell hook: code and window.
     Shell(u32, isize),
@@ -171,6 +176,21 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     return LRESULT(0);
                 }
             }
+            // Smooth draws its own text fields. Letting DefWindowProc create the default
+            // composition window produces a second, floating input box for Vietnamese Telex.
+            // Read the IME strings ourselves and render the composition inline instead.
+            WM_IME_STARTCOMPOSITION => {
+                push(Ev::Ime { composition: String::new(), result: String::new() });
+                return LRESULT(0);
+            }
+            WM_IME_COMPOSITION => {
+                push(ime_event(h, l.0 as u32));
+                return LRESULT(0);
+            }
+            WM_IME_ENDCOMPOSITION => {
+                push(Ev::Ime { composition: String::new(), result: String::new() });
+                return LRESULT(0);
+            }
             WM_SYSCOMMAND | WM_CLOSE => return LRESULT(0),
             WM_CHAR => {
                 let u = w.0 as u16;
@@ -229,6 +249,30 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         }
         LRESULT(0)
     }
+}
+
+unsafe fn ime_event(h: HWND, flags: u32) -> Ev {
+    use windows::Win32::UI::Input::Ime::*;
+
+    let c = ImmGetContext(h);
+    if c.is_invalid() {
+        return Ev::Ime { composition: String::new(), result: String::new() };
+    }
+    let read = |what| {
+        let bytes = ImmGetCompositionStringW(c, what, None, 0);
+        if bytes <= 0 {
+            return String::new();
+        }
+        let words = (bytes as usize).div_ceil(2);
+        let mut buf = vec![0u16; words];
+        let got = ImmGetCompositionStringW(c, what, Some(buf.as_mut_ptr().cast()), bytes as u32);
+        let words = (got.max(0) as usize / 2).min(buf.len());
+        String::from_utf16_lossy(&buf[..words])
+    };
+    let composition = if flags & GCS_COMPSTR.0 != 0 { read(GCS_COMPSTR) } else { String::new() };
+    let result = if flags & GCS_RESULTSTR.0 != 0 { read(GCS_RESULTSTR) } else { String::new() };
+    let _ = ImmReleaseContext(h, c);
+    Ev::Ime { composition, result }
 }
 
 /// The window of the settings is one like any other, so Windows does what it always does with windows.
