@@ -4,7 +4,7 @@ use crate::win::{call, Call};
 use smooth_core::i18n::tr;
 use smooth_core::store::write_atomic;
 use smooth_core::APP;
-use smooth_platform::{apps, taskbar, util};
+use smooth_platform::{apps, startup, taskbar, util};
 use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -39,6 +39,8 @@ fn startup_link() -> windows::core::Result<PathBuf> {
 }
 const STARTUP_APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder";
 
+/// With the MSI the shortcut says whether to start with Windows, so that Task Manager can switch it off. A task of the
+/// same name only comes first: Explorer may take minutes to get to the shortcut, which then finds the bar already there.
 pub fn autostart() -> bool {
     if cfg!(feature = "msi") {
         let disabled = util::reg_bytes(HKEY_CURRENT_USER, STARTUP_APPROVED, "Smooth Pro.lnk").is_some_and(|b| b.first().is_some_and(|b| b & 1 != 0));
@@ -51,9 +53,15 @@ pub fn set_autostart(on: bool) -> Done {
     if cfg!(feature = "msi") {
         let link = startup_link()?;
         if on {
-            apps::write_link(&link, &exe().to_string_lossy(), "", tr("A shell for Windows 11"))?;
-        } else if link.exists() {
-            std::fs::remove_file(&link).map_err(wrong)?;
+            let (exe, about) = (exe(), tr("A shell for Windows 11"));
+            apps::write_link(&link, &exe.to_string_lossy(), smooth_core::startup::OPTION, about)?;
+            // Where tasks are not allowed the shortcut is enough.
+            let _ = startup::set(APP, &exe.to_string_lossy(), about);
+        } else {
+            startup::remove(APP);
+            if link.exists() {
+                std::fs::remove_file(&link).map_err(wrong)?;
+            }
         }
         util::reg_delete(HKEY_CURRENT_USER, STARTUP_APPROVED, "Smooth Pro.lnk");
         return Ok(());
@@ -65,6 +73,17 @@ pub fn set_autostart(on: bool) -> Done {
         util::reg_delete(HKEY_CURRENT_USER, RUN, APP);
         Ok(())
     }
+}
+
+/// Copies that were set to start with Windows before there was a task get one.
+pub fn start_early() {
+    if cfg!(feature = "msi") && exe() == home().join("smooth.exe") && autostart() && !startup::is_set(APP, &exe().to_string_lossy()) {
+        let _ = set_autostart(true);
+    }
+}
+pub fn forget_startup() {
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    startup::remove(APP);
 }
 
 fn folder(var: &str, rest: &str) -> PathBuf {

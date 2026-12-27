@@ -17,6 +17,7 @@ pub mod quickadd;
 pub mod release;
 pub mod removal;
 pub mod search;
+pub mod startup;
 pub mod stash;
 pub mod store;
 pub mod tasks;

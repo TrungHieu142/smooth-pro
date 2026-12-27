@@ -12,7 +12,11 @@
     <Binary Id="SmoothMaintenance" SourceFile="$(var.Payload)" />
     <CustomAction Id="CloseSmooth" BinaryRef="SmoothMaintenance" ExeCommand="--quit &quot;[#SmoothExe]&quot;"
                   Execute="immediate" Impersonate="yes" Return="ignore" />
+    <!-- The task that starts it at sign-in was made by the app itself. An upgrade keeps it. -->
+    <CustomAction Id="ForgetStartup" BinaryRef="SmoothMaintenance" ExeCommand="--forget-startup"
+                  Execute="immediate" Impersonate="yes" Return="ignore" />
     <InstallExecuteSequence>
+      <Custom Action="ForgetStartup" Before="InstallValidate" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="CloseSmooth" Before="InstallValidate"
               Condition="WIX_UPGRADE_DETECTED OR (Installed AND NOT UPGRADINGPRODUCTCODE)" />
     </InstallExecuteSequence>

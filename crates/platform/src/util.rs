@@ -316,6 +316,17 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// Right after signing in some services are not there yet. Ask again for a while before giving up.
+pub fn patiently<T>(f: impl Fn() -> Result<T>) -> Result<T> {
+    for _ in 0..40 {
+        if let Ok(t) = f() {
+            return Ok(t);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    f()
+}
+
 pub fn process_path(pid: u32) -> Option<String> {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;

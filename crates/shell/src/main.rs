@@ -57,7 +57,15 @@ fn main() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     smooth_core::i18n::set_language(util::system_look().language);
     match first {
-        "" | "--try" => run(first == "--try"),
+        "" | "--try" => run(first == "--try", false),
+        smooth_core::startup::OPTION => {
+            // Both the task and the shortcut do this. Task Manager can only switch off the shortcut, but means both.
+            if install::autostart() {
+                taskbar::await_explorer(Duration::from_secs(60));
+                run(false, true);
+            }
+        }
+        "--forget-startup" if cfg!(feature = "msi") => install::forget_startup(),
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
                 eprintln!("{e}");
@@ -100,9 +108,13 @@ fn main() {
     }
 }
 
-fn run(trial: bool) {
+/// `quiet`: where there is a copy already, leave it alone.
+fn run(trial: bool, quiet: bool) {
     let since = Instant::now();
     while !guard::alone() {
+        if quiet {
+            return;
+        }
         // The other copy may be about to end. Then this one takes its place.
         match win::call(win::Call::Show) {
             Some(pid) if !guard::ended(pid, Duration::from_millis(1500)) => return,

@@ -365,6 +365,9 @@ impl App {
         }
         a.icon(true);
         a.arrived();
+        if !run.trial && !run.hands_off {
+            util::thread("startup", crate::install::start_early);
+        }
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
         }

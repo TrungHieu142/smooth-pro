@@ -40,6 +40,16 @@ pub fn explorer_bars() -> Vec<HWND> {
     out
 }
 
+/// Wait until Explorer has put up the desktop and its taskbar. Before that there is nothing to hide, and a taskbar of
+/// ours that is there first could confuse it.
+pub fn await_explorer(time: Duration) {
+    let since = Instant::now();
+    let there = || unsafe { !GetShellWindow().is_invalid() && explorer_bars().into_iter().any(|h| IsWindowVisible(h).as_bool()) };
+    while !there() && since.elapsed() < time {
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
 fn data(h: HWND) -> APPBARDATA {
     APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: h, ..Default::default() }
 }
