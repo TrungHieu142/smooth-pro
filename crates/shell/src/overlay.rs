@@ -383,6 +383,7 @@ impl Overlay {
         let on = st.fills(self.m.id) && self.side == Side::Here;
         if std::mem::replace(&mut self.filled, on) != on {
             fade(&self.fill, None, if on { 1.0 } else { 0.0 }, motion.content_in(), Duration::ZERO)?;
+            self.mask(st);
         }
         Ok(())
     }
@@ -848,9 +849,9 @@ impl Overlay {
         }?;
         Some(f(&cx, surface))
     }
-    /// Where windows leave room for the bar, all of it belongs to the bar, also between the tiles.
+    /// Where windows leave room for the bar, or it lies on black, all of it belongs to the bar, also between the tiles.
     pub fn ground(&self, st: &State) -> Option<Rect> {
-        if self.side != Side::Here || self.kept_off || self.strip.is_none() {
+        if self.side != Side::Here || self.kept_off || (self.strip.is_none() && !st.fills(self.m.id)) {
             return None;
         }
         let h = layout::strip(st, self.ctx);

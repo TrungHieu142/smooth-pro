@@ -1809,7 +1809,9 @@ impl App {
             What::Widget(i) => *i,
             What::Overflow => Island::Tray,
             What::Calendar | What::Keyboard | What::Weather | What::Quick(_) => Island::Status,
-            What::Start | What::Home if crate::overlay::grows_from(&self.st, &what).is_none() => Island::Apps,
+            What::Start if crate::overlay::grows_from(&self.st, &what).is_none() => Island::Apps,
+            // Above its own tile, or where Start is when that is not on the bar.
+            What::Home if !self.st.home_in_row() => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ if !self.st.home_in_row() => Island::Status,
             _ => Island::Pill,
