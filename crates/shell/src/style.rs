@@ -51,12 +51,21 @@ impl State {
     pub fn spreads(&self, monitor: isize) -> bool {
         self.cfg.bar.like_windows() || self.cfg.context.spread && self.fills(monitor)
     }
+    /// Everything that decides how the bars look. As long as it is the same they need not be drawn again.
+    pub fn bar_finishes(&self, monitors: impl Iterator<Item = isize>) -> Vec<Finish> {
+        let tiles: Vec<_> = std::iter::once(Scope::Taskbar).chain(self.surfaces().tiles.keys().copied().map(Scope::Tile)).collect();
+        monitors.flat_map(|m| tiles.iter().map(move |s| self.finish(*s, m)).collect::<Vec<_>>()).collect()
+    }
     pub fn finish(&self, scope: Scope, monitor: isize) -> Finish {
         let mut f = self.own_finish(scope, monitor);
         if let Some((color, opacity)) = self.coat(monitor).filter(|_| matches!(scope, Scope::Taskbar | Scope::Tile(_))) {
             // Over a film the pill comes out alone, without the bar behind it.
-            if opacity == 100 || !self.covered.contains(&monitor) {
-                Rules::flatten(&mut f, color, opacity);
+            if !self.alone.contains(&monitor) {
+                Rules::flatten(&mut f, color, opacity, self.pal.dark);
+                // Then every tile is solid, so it has to be of the same colour.
+                if !self.look.transparency {
+                    f.color = Some(color.hex());
+                }
             }
         }
         // A window has its own edges, and nothing shows through.

@@ -403,8 +403,8 @@ pub struct State {
     pub pending_max: HashSet<isize>,
     /// Screens where the strip of the bar is black, because a window is maximised above it.
     pub filled: HashSet<isize>,
-    /// Those with something full screen.
-    pub covered: HashSet<isize>,
+    /// Those where the pill came out without the rest of the bar.
+    pub alone: HashSet<isize>,
     pub scheduled: Option<bool>,
     pub missed_keys: Vec<u8>,
     pub cfg: Config,
@@ -517,7 +517,7 @@ impl State {
             maximized: HashSet::new(),
             pending_max: HashSet::new(),
             filled: HashSet::new(),
-            covered: HashSet::new(),
+            alone: HashSet::new(),
             scheduled: None,
             missed_keys: vec![],
             pal: Palette::new(true, accent, cfg.look.tint),

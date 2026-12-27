@@ -493,6 +493,34 @@ pub fn drive(c: &Compositor, props: &CompositionPropertySet, name: &HSTRING, a: 
     }
 }
 
+/// For large areas: `ease` starts at full speed, which reads as a flash there.
+fn gentle(c: &Compositor) -> Result<CubicBezierEasingFunction> {
+    c.CreateCubicBezierEasingFunction(Vector2 { X: 0.45, Y: 0.05 }, Vector2 { X: 0.55, Y: 0.95 })
+}
+/// Change the opacity of a large area from what it is now.
+pub fn blend(v: &impl Interface, to: f32, time: Duration) -> Result<()> {
+    let v: Visual = v.cast()?;
+    if time.is_zero() {
+        return fade(&v, None, to, time, time);
+    }
+    let c = v.Compositor()?;
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    a.InsertKeyFrameWithEasingFunction(1.0, to, &gentle(&c)?)?;
+    a.SetDuration(span(time))?;
+    v.StartAnimation(h!("Opacity"), &a)
+}
+/// Change a colour without a jump.
+pub fn recolor(b: &CompositionColorBrush, to: Color, time: Duration) -> Result<()> {
+    if time.is_zero() {
+        b.StopAnimation(h!("Color"))?;
+        return b.SetColor(ui_color(to));
+    }
+    let c = b.Compositor()?;
+    let a = c.CreateColorKeyFrameAnimation()?;
+    a.InsertKeyFrameWithEasingFunction(1.0, ui_color(to), &gentle(&c)?)?;
+    a.SetDuration(span(time))?;
+    b.StartAnimation(h!("Color"), &a)
+}
 pub fn fade(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, delay: Duration) -> Result<()> {
     let v: Visual = v.cast()?;
     if time.is_zero() {

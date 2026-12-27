@@ -175,6 +175,10 @@ impl Motion {
     pub fn content_in(&self) -> Duration {
         self.time(150.0)
     }
+    /// The whole bar takes another colour.
+    pub fn coat(&self) -> Duration {
+        self.time(220.0)
+    }
     pub fn content_out(&self) -> Duration {
         self.time(80.0)
     }

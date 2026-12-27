@@ -162,20 +162,23 @@ impl Rules {
         let coat = if maximized && self.fill { Some(&self.full) } else { self.flat.then_some(&self.desk) };
         coat.filter(|_| self.fills(bar))
     }
-    /// Tiles on a flat bar are part of it, whatever they look like otherwise. Text suits the colour,
-    /// or the theme where mostly the wallpaper is seen.
-    pub fn flatten(f: &mut Finish, color: Color, opacity: u8) {
-        f.material = Some(if opacity == 100 { Glass::Solid } else { Glass::Clear });
-        f.opacity = Some(if opacity == 100 { 100 } else { 0 });
-        if opacity >= 50 {
-            f.paint = Some(Paint::Custom);
-            f.color = Some(color.hex());
-            f.ink = Some(Ink::Auto);
-            f.secondary = None;
-        } else {
-            f.paint = Some(Paint::Theme);
-            f.color = None;
-        }
+    /// Nothing is seen of the tiles on a flat bar but what is on them: the colour is all behind them, in one piece.
+    /// So they look the same on every colour with the same text, and need not be drawn again when it changes.
+    /// Text suits the colour, or is as it would be anyway (`light`) where mostly the wallpaper is seen.
+    pub fn flatten(f: &mut Finish, color: Color, opacity: u8, light: bool) {
+        let light = match f.ink {
+            _ if opacity >= 50 => color.contrast(Color::WHITE) >= color.contrast(Color::BLACK),
+            Some(Ink::Light) => true,
+            Some(Ink::Dark) => false,
+            _ => light,
+        };
+        f.material = Some(Glass::Clear);
+        f.wallpaper_fallback = None;
+        f.opacity = Some(0);
+        f.paint = Some(Paint::Custom);
+        f.color = Some(if light { Color::BLACK } else { Color::WHITE }.hex());
+        f.ink = Some(if light { Ink::Light } else { Ink::Dark });
+        f.secondary = None;
         f.gradient = Some(false);
         f.legible = Some(false);
         f.border = Some(0);
@@ -250,27 +253,33 @@ mod tests {
         assert!(!r.fills(&bar));
     }
     #[test]
-    fn filled_tiles_are_black_with_light_text_in_every_theme() {
+    fn tiles_on_a_flat_bar_show_only_readable_content() {
         use crate::color::{rgb, Palette};
+        let flat = |ink, color, opacity, dark| {
+            let mut f = Finish { color: Some("#808080".into()), paint: Some(Paint::Custom), ink, secondary: Some("#101010".into()), legible: Some(true), gloss: Some(true), ..Default::default() };
+            Rules::flatten(&mut f, color, opacity, dark);
+            f
+        };
         for dark in [true, false] {
             let base = Palette::new(dark, rgb(0x7aa2f7), 0.62);
-            let mut f = Finish { color: Some("#ffffff".into()), paint: Some(Paint::Custom), ink: Some(Ink::Dark), secondary: Some("#101010".into()), ..Default::default() };
-            Rules::flatten(&mut f, Color::BLACK, 100);
-            let p = f.palette(base, rgb(0x7aa2f7), None, true);
-            assert_eq!((p.solid, p.tint.0, p.tint.1), (Color::BLACK, Color::BLACK, Color::BLACK));
-            assert!(p.dark && p.text.contrast(p.solid) > 7.0 && p.dim.contrast(p.solid) > 4.5);
-            Rules::flatten(&mut f, Color::WHITE, 100);
-            let p = f.palette(base, rgb(0x7aa2f7), None, true);
-            assert!(!p.dark && p.solid == Color::WHITE && p.text.contrast(p.solid) > 7.0);
-            // Nothing of the tiles is left on a see-through bar, and the text follows the theme or the choice of the user.
-            for (ink, light) in [(None, dark), (Some(Ink::Light), true), (Some(Ink::Dark), false)] {
-                let mut f = Finish { ink, legible: Some(true), gloss: Some(true), ..Default::default() };
-                Rules::flatten(&mut f, Color::BLACK, 0);
+            for (ink, color, opacity, light) in [
+                (Some(Ink::Dark), Color::BLACK, 100, true),
+                (Some(Ink::Light), Color::WHITE, 100, false),
+                (None, rgb(0x24374e), 60, true),
+                (None, Color::BLACK, 0, dark),
+                (Some(Ink::Light), Color::WHITE, 0, true),
+                (Some(Ink::Dark), Color::BLACK, 20, false),
+            ] {
+                let f = flat(ink, color, opacity, dark);
                 let p = f.palette(base, rgb(0x7aa2f7), None, false);
                 assert_eq!((p.tint.0.a, p.tint.1.a, p.rim.a, f.gloss), (0.0, 0.0, 0.0, Some(false)));
                 assert_eq!(p.dark, light);
+                let ground = if light { Color::BLACK } else { Color::WHITE };
+                assert!(p.text.contrast(ground) > 7.0 && p.dim.contrast(ground) > 4.5);
             }
         }
+        assert_eq!(flat(Some(Ink::Light), Color::BLACK, 0, true), flat(Some(Ink::Light), Color::BLACK, 100, true), "from see-through to black nothing is drawn again");
+        assert_ne!(flat(Some(Ink::Light), Color::BLACK, 0, true), flat(Some(Ink::Light), Color::WHITE, 100, true));
     }
     #[test]
     fn each_state_has_its_own_coat() {

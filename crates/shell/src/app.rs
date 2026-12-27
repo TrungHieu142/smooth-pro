@@ -1081,7 +1081,11 @@ impl App {
                     self.after(Tick::Look, 0);
                 }
             }
-            Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
+            Msg::Windows(wins::Change::Moved) => {
+                // A window that has just been maximised is worth an answer at once.
+                let full = wins::maximized(wins::foreground()).is_some_and(|m| !self.st.filled.contains(&m));
+                self.after(Tick::Look, if full && self.fills() { 0 } else { 60 });
+            }
             Msg::Windows(wins::Change::Taskbar) => {
                 if !self.run.trial {
                     taskbar::cover();
@@ -1328,6 +1332,19 @@ impl App {
         }
         self.caption();
         self.dirty = topic::ALL;
+    }
+    /// Another colour behind the bar. Its tiles are drawn again only if they change with it: that cannot be done without a jump.
+    fn recoat(&mut self, change: impl FnOnce(&mut State)) {
+        let look = |a: &Self| a.st.bar_finishes(a.screens.iter().filter(|s| !s.is_desk()).map(|s| s.m.id));
+        let was = look(self);
+        change(&mut self.st);
+        if look(self) != was {
+            return self.restyle();
+        }
+        for s in &mut self.screens {
+            let _ = s.fill(&self.st, self.motion);
+        }
+        self.dirty |= topic::VIEW;
     }
     pub fn wallpaper(&mut self) {
         self.wall_request = self.wall_request.wrapping_add(1);
@@ -1577,10 +1594,8 @@ impl App {
         }
         // A small window in front of a maximised one leaves the strip as it is.
         let filled = if self.fills() { self.st.wins.iter().filter_map(|w| wins::maximized(w.hwnd)).filter(|m| self.screens.iter().any(|s| s.m.id == *m)).collect() } else { Default::default() };
-        let full: std::collections::HashSet<_> = covered.iter().copied().collect();
-        if self.st.filled != filled || self.st.covered != full {
-            (self.st.filled, self.st.covered) = (filled, full);
-            self.restyle();
+        if self.st.filled != filled {
+            self.recoat(|st| st.filled = filled);
         }
         if self.st.pending_max != maximized {
             self.st.pending_max = maximized;
@@ -1691,6 +1706,15 @@ impl App {
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || (self.st.home_in_row() || self.st.home_popup()) && self.news(full),
             });
+            // It keeps its own background until the bar is back.
+            if (side == Side::Pill && !self.st.alone.contains(&id)) || (side == Side::Here && self.st.alone.contains(&id)) {
+                self.recoat(|st| {
+                    if !st.alone.remove(&id) {
+                        st.alone.insert(id);
+                    }
+                });
+            }
+            let s = &self.screens[n];
             if s.side != side {
                 let from = self.along(&self.screens[n]);
                 self.screens[n].step_aside(&self.st, self.motion, side, from);

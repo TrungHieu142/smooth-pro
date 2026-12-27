@@ -7,7 +7,7 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
-use smooth_compose::glass::{fade, ui_color};
+use smooth_compose::glass::{blend, recolor, ui_color};
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Bitmap, Gfx, Glass, Layer, Shape, Thumbs};
@@ -155,6 +155,7 @@ pub struct Overlay {
     _target: DesktopWindowTarget,
     /// The strip of the bar in black, below everything, and whether it is to be seen.
     fill: SpriteVisual,
+    fill_color: CompositionColorBrush,
     filled: Option<(Color, u8)>,
     /// How high it is, once it is there, and how high the strip was before.
     /// Top, width and height.
@@ -294,7 +295,8 @@ impl Overlay {
         let glow = st.pal.accent;
         let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.55))?;
         let fill = c.CreateSpriteVisual()?;
-        fill.SetBrush(&c.CreateColorBrushWithColor(ui_color(Color::BLACK))?)?;
+        let fill_color = c.CreateColorBrushWithColor(ui_color(Color::BLACK))?;
+        fill.SetBrush(&fill_color)?;
         fill.SetOpacity(0.0)?;
         root.Children()?.InsertAtTop(&fill)?;
         root.Children()?.InsertAtTop(&touch.visual)?;
@@ -309,6 +311,7 @@ impl Overlay {
             gfx: gfx.clone(),
             _target: target,
             fill,
+            fill_color,
             filled: None,
             fill_at: (0, 0, 0),
             bars,
@@ -372,7 +375,7 @@ impl Overlay {
         (layout::reserved(st, self.ctx) * self.scale).round() as i32
     }
     /// The colour of a flat bar, from one edge of the screen to the other.
-    fn fill(&mut self, st: &State, motion: Motion) -> Result<()> {
+    pub fn fill(&mut self, st: &State, motion: Motion) -> Result<()> {
         let h = self.strip_height(st);
         let at = (if st.edge(self.m.id) == Edge::Bottom { self.m.h - h } else { 0 }, self.m.w, h);
         if st.fills(self.m.id) && self.fill_at != at {
@@ -381,12 +384,14 @@ impl Overlay {
             self.fill.SetOffset(Vector3 { X: 0.0, Y: at.0 as f32, Z: 0.0 })?;
         }
         let want = st.coat(self.m.id).filter(|_| self.side == Side::Here);
-        if std::mem::replace(&mut self.filled, want) != want {
+        let was = std::mem::replace(&mut self.filled, want);
+        if was != want {
             // One that fades out keeps its colour.
             if let Some((color, _)) = want.filter(|c| c.1 > 0) {
-                self.fill.SetBrush(&self.fill.Compositor()?.CreateColorBrushWithColor(ui_color(color))?)?;
+                let seen = was.is_some_and(|c| c.1 > 0);
+                recolor(&self.fill_color, color, if seen { motion.coat() } else { Duration::ZERO })?;
             }
-            fade(&self.fill, None, want.map_or(0.0, |c| c.1 as f32 / 100.0), motion.content_in(), Duration::ZERO)?;
+            blend(&self.fill, want.map_or(0.0, |c| c.1 as f32 / 100.0), motion.coat())?;
             self.mask(st);
         }
         Ok(())
