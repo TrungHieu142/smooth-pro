@@ -37,10 +37,10 @@ pub(super) fn preview(l: &mut List) {
 }
 pub(super) fn layout(l: &mut List) {
     let now = l.ui.st.cfg.bar.geometry.layout;
-    let pick = |v| Rc::new(move |c: &mut Config| c.bar.arrange(v)) as Change;
+    let pick = |v| Rc::new(move |c: &mut Config| c.arrange(v)) as Change;
     l.pick(
         tr("Bar layout"),
-        tr("Places and sizes only, effects stay"),
+        tr("Each keeps its own settings"),
         &[("Smooth", now == Layout::Tiles, pick(Layout::Tiles)), ("Windows 11", now == Layout::Windows, pick(Layout::Windows))],
     );
 }

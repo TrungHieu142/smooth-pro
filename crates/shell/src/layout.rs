@@ -887,7 +887,7 @@ mod tests {
         for w in [1920.0, 1536.0, 1280.0] {
             let (mut ctx, mut st) = screen(w, 864.0);
             st.cfg.bar.order = vec![Island::Pill, Island::Apps, Island::Tray, Island::Status, Island::Memory];
-            st.cfg.bar.arrange(smooth_core::config::Layout::Windows);
+            st.cfg.arrange(smooth_core::config::Layout::Windows);
             let mut seen: Option<Vec<(Island, Rect)>> = None;
             for (flat, maximised) in [(true, false), (true, true), (false, true), (false, false)] {
                 st.cfg.context.flat = flat;
@@ -918,9 +918,9 @@ mod tests {
                 let (mut ctx, mut st) = screen(1536.0, 864.0);
                 (st.cfg.bar.geometry.shape, st.cfg.bar.geometry.edge_to_edge, st.cfg.bar.icon_size) = (shape, edge_to_edge, icon);
                 (st.cfg.context.fill, st.cfg.context.flat) = (true, flat);
-                st.cfg.bar.arrange(Layout::Windows);
+                st.cfg.arrange(Layout::Windows);
                 let windows = reserved(&st, ctx);
-                st.cfg.bar.arrange(Layout::Tiles);
+                st.cfg.arrange(Layout::Tiles);
                 assert_eq!(windows, reserved(&st, ctx), "{shape:?} {flat} {edge_to_edge} {icon}");
                 st.filled.insert(ctx.monitor);
                 islands(&st, &shared(), &mut ctx, None);

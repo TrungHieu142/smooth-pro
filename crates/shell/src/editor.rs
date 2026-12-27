@@ -310,17 +310,18 @@ struct Snapshot {
     tray: SystemTray,
     context: smooth_core::context::Rules,
     size: Size,
+    logo: bool,
 }
 impl Snapshot {
     fn of(c: &Config) -> Self {
-        Self { look: c.look.clone(), bar: c.bar.clone(), tray: c.tray.clone(), context: c.context.clone(), size: c.general.size }
+        Self { look: c.look.clone(), bar: c.bar.clone(), tray: c.tray.clone(), context: c.context.clone(), size: c.general.size, logo: c.general.windows_logo }
     }
     fn restore(&self, c: &mut Config) {
         c.look.clone_from(&self.look);
         c.bar.clone_from(&self.bar);
         c.tray.clone_from(&self.tray);
         c.context.clone_from(&self.context);
-        c.general.size = self.size;
+        (c.general.size, c.general.windows_logo) = (self.size, self.logo);
     }
 }
 
@@ -363,7 +364,7 @@ impl Editor {
         if self.replaying || self.sliding {
             return;
         }
-        if was.context == now.context && was.bar == now.bar && was.tray == now.tray && was.look == now.look && was.general.size == now.general.size {
+        if was.context == now.context && was.bar == now.bar && was.tray == now.tray && was.look == now.look && was.general.size == now.general.size && was.general.windows_logo == now.general.windows_logo {
             return;
         }
         if appearance && was.look != now.look {

@@ -2461,6 +2461,10 @@ impl App {
             return;
         }
         self.st.arranging = None;
+        if was.bar.geometry.layout != now.bar.geometry.layout {
+            // Each layout has colours of its own.
+            self.st.color_fields();
+        }
         let appearance = matches!(self.desk(), Some(What::Settings(Page::Look)));
         let previewing = self.st.editor.previewing();
         self.st.editor.record(&was, &now, appearance);

@@ -221,6 +221,9 @@ pub struct Bar {
     pub spacing: u8,
     pub geometry: Geometry,
     /// How the other layout was left.
+    pub other: Option<Box<crate::profile::Profile>>,
+    /// The same in the first version, only read.
+    #[serde(skip_serializing)]
     pub kept: Option<Sizes>,
     pub widgets: Widgets,
     pub home_tile: HomeTile,
@@ -295,7 +298,7 @@ pub enum Layout {
     /// As in Windows 11: 48 px from the edge of the screen, the apps in the middle, the others at both ends.
     Windows,
 }
-/// What a layout decides about, kept while the other one is in use. The height is not among it: if it changed with the
+/// The places and sizes a layout begins with. The height is not among them: if it changed with the
 /// layout, every maximised window would have to be resized.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sizes {
@@ -331,15 +334,11 @@ impl Sizes {
             Layout::Windows => Self { layout, center_apps: true, icon_size: 24.0, icon_gap: 16, start_size: 24, ..bar },
         }
     }
-    fn put(&self, b: &mut Bar) {
+    pub(crate) fn put(&self, b: &mut Bar) {
         (b.alignment, b.center_apps, b.icon_size) = (self.alignment, self.center_apps, self.icon_size);
         let g = &mut b.geometry;
         (g.layout, g.icon_gap, g.start_size) = (self.layout, self.icon_gap, self.start_size);
         (g.offset, g.apps_at) = (self.offset, self.apps_at);
-    }
-    /// The least height for icons of this size.
-    fn needs(&self) -> f32 {
-        (self.icon_size + 8.0).max(self.start_size as f32 + 6.0)
     }
 }
 
@@ -639,8 +638,10 @@ impl Bar {
 
     pub fn height(&self) -> f32 {
         // The other layout has a say, too, so that both are equally high.
-        let other = self.kept.as_ref().map_or(0.0, Sizes::needs);
-        (self.geometry.height as f32).max(self.icon_size + 8.0).max(self.geometry.start_size as f32 + 6.0).max(other)
+        (self.geometry.height as f32).max(self.icons_need()).max(self.other.as_ref().map_or(0.0, |o| o.bar.icons_need()))
+    }
+    fn icons_need(&self) -> f32 {
+        (self.icon_size + 8.0).max(self.geometry.start_size as f32 + 6.0)
     }
     pub fn home_height(&self) -> f32 {
         self.height() + if self.geometry.shape == BarShape::Islands && !self.like_windows() { 6.0 } else { 0.0 }
@@ -648,23 +649,15 @@ impl Bar {
     pub fn like_windows(&self) -> bool {
         self.geometry.layout == Layout::Windows
     }
-    /// Change the layout. Each remembers its own sizes, but the bar stays as high as it is. Only the first time it becomes
-    /// as high as the taskbar of Windows 11, for both.
-    pub fn arrange(&mut self, layout: Layout) {
-        if self.geometry.layout != layout {
-            let now = Sizes::of(self);
-            let kept = self.kept.take().filter(|k| k.layout == layout);
-            if kept.is_none() {
-                self.geometry.height = Sizes::HEIGHT;
-            }
-            kept.unwrap_or_else(|| Sizes::usual(layout)).put(self);
-            self.kept = Some(now);
-        }
+    /// Use a layout for the first time.
+    pub(crate) fn begin(&mut self, layout: Layout) {
+        self.geometry.height = Sizes::HEIGHT;
+        Sizes::usual(layout).put(self);
     }
     /// The sizes this layout starts with.
     pub fn reset_sizes(&mut self) {
         Sizes::usual(self.geometry.layout).put(self);
-        self.geometry.height = if self.kept.is_some() || self.like_windows() { Sizes::HEIGHT } else { Geometry::default().height };
+        self.geometry.height = if self.other.is_some() || self.like_windows() { Sizes::HEIGHT } else { Geometry::default().height };
     }
     pub fn app_slot(&self) -> f32 {
         (self.icon_size.max(28.0) + self.geometry.icon_gap as f32).max(32.0)
@@ -1057,6 +1050,7 @@ impl Default for Bar {
             center_apps: false,
             spacing: 8,
             geometry: Geometry::default(),
+            other: None,
             kept: None,
             widgets: Default::default(),
             home_tile: HomeTile::default(),
@@ -1182,6 +1176,7 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
         };
+        c.adopt_sizes();
         c.repair();
         // 0.5.0 pinned the tray by default, overriding its (often first) saved position.
         // Centre that same visible sequence as a unit on the first load of an older bar.
@@ -1263,6 +1258,7 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.repair_other();
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -1350,25 +1346,25 @@ mod tests {
         let mut c = Config::default();
         (c.bar.icon_size, c.bar.geometry.height, c.bar.geometry.apps_at, c.bar.magnify, c.bar.floating_panels) = (30.0, 40, 52, true, true);
         let own = c.bar.clone();
-        c.bar.arrange(Layout::Windows);
+        c.arrange(Layout::Windows);
         assert_eq!((c.bar.height(), c.bar.home_height(), c.bar.app_slot(), c.bar.geometry.apps_at), (44.0, 44.0, 44.0, 50));
         assert!(c.bar.magnify && c.bar.floating_panels, "only places and sizes");
         c.bar.geometry.icon_gap = 12;
         c = Config::parse(&toml::to_string_pretty(&c).unwrap());
-        c.bar.arrange(Layout::Tiles);
-        let mut back = Bar { kept: None, ..c.bar.clone() };
+        c.arrange(Layout::Tiles);
+        let mut back = Bar { other: None, ..c.bar.clone() };
         assert_eq!(std::mem::replace(&mut back.geometry.height, 40), 44, "as high as the other one");
         assert_eq!(back, own);
         // Whatever makes one of them higher does so for both.
-        c.bar.icon_size = 40.0;
+        c.bar.geometry.start_size = 40;
         let high = c.bar.height();
-        c.bar.arrange(Layout::Windows);
-        assert_eq!((c.bar.geometry.icon_gap, c.bar.height(), high), (12, 48.0, 48.0));
+        c.arrange(Layout::Windows);
+        assert_eq!((c.bar.geometry.icon_gap, c.bar.height(), high), (12, 46.0, 46.0));
         c.bar.geometry.height = 60;
-        c.bar.arrange(Layout::Tiles);
+        c.arrange(Layout::Tiles);
         assert_eq!(c.bar.height(), 60.0);
         c.bar.reset_sizes();
-        c.bar.arrange(Layout::Windows);
+        c.arrange(Layout::Windows);
         c.bar.reset_sizes();
         assert_eq!((c.bar.geometry.icon_gap, c.bar.like_windows(), c.bar.height()), (16, true, 44.0));
     }

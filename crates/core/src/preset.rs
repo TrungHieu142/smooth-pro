@@ -188,7 +188,8 @@ impl Preset {
             b.alignment = self.alignment;
             b.center_apps = self.center_apps;
             b.spacing = self.spacing;
-            b.geometry.clone_from(&self.geometry);
+            // Each layout has settings of its own, so a preset is for the one in use.
+            b.geometry = Geometry { layout: b.geometry.layout, ..self.geometry.clone() };
             b.icon_size = self.icon_size;
             b.compact_widgets = self.compact;
             b.order.clone_from(&self.order);
