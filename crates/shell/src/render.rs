@@ -276,7 +276,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {
-                if mode != "music" {
+                if !matches!(mode, "music" | "both") {
                     st.track = None;
                 }
                 let soon = Instant::now() + Duration::from_secs(60);
@@ -286,7 +286,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
-                    "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
+                    "timer" | "both" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }
                 st.cfg.alerts.agents = Agents::All;

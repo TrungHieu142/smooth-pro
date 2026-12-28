@@ -288,6 +288,16 @@ fn music_takes_the_place_of_the_home_icon() {
     };
     st.track = Some(song(true));
     assert!(width(&st) > icon * 2.0);
+    // A timer goes beside it, and without music it is on its own again.
+    let alone = width(&st);
+    st.timer = Some(crate::state::Timer { total: 600, ends: std::time::Instant::now() + std::time::Duration::from_secs(500), paused: None, focus: false });
+    assert!(st.music_and_timer() && width(&st) > alone + 60.0);
+    st.cfg.bar.home_tile.timer = false;
+    assert_eq!(width(&st), alone);
+    st.cfg.bar.home_tile.timer = true;
+    st.track = None;
+    assert!(st.pill() == crate::state::Pill::Timer && width(&st) == icon);
+    st.timer = None;
     // A paused song stays or goes as the settings say.
     st.track = Some(song(false));
     st.cfg.bar.home_tile.paused = true;

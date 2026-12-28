@@ -515,7 +515,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
-        Island::Pill => return pill(f, st, ctx),
+        Island::Pill => {
+            pill(f, st, ctx);
+            return beside(f, st);
+        }
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return super::tray::bar(f, st, ctx),
         Island::Status => return super::system_tray::bar(f, st, ctx),

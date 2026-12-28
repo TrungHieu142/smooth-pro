@@ -6,6 +6,14 @@ pub(super) fn lines(r: Rect) -> (Rect, Rect) {
     (rect(r.x, r.cy() - 17.0, r.w, 18.0), rect(r.x, r.cy(), r.w, 16.0))
 }
 
+/// The timer after the music, where the Home tile shows both.
+pub(super) fn beside(f: &mut Flow, st: &State) {
+    if st.pill() == Pill::Media && st.music_and_timer() {
+        timer_tile(f, st);
+        f.gap(10.0);
+    }
+}
+
 pub(super) fn waves(f: &mut Flow, st: &State) {
     let w = &st.cfg.bar.widgets.waves;
     let room = Rect { x: 0.0, y: 0.0, w: w.length() + 3.0, h: (w.height as f32).min(f.h - 6.0) };

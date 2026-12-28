@@ -874,6 +874,8 @@ impl State {
             Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
+        } else if self.music_and_timer() {
+            Pill::Media
         } else if tile.timer && !self.cfg.bar.shows(Island::Timer) && self.timer.is_some() {
             Pill::Timer
         } else if tile.player && !self.cfg.bar.shows(Island::Media) && self.track.as_ref().is_some_and(|t| t.playing) {
