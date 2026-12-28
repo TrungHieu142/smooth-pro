@@ -357,6 +357,7 @@ impl App {
         a.tidy();
         a.look();
         a.recall();
+        a.plans(|| ());
         a.windows();
         a.build()?;
         a.take_over();
@@ -1050,6 +1051,12 @@ impl App {
                 if st.net != n {
                     st.net = n;
                     self.dirty |= topic::NET;
+                }
+            }
+            Msg::Plans(mode, plans) => {
+                if (st.mode, &st.plans) != (mode, &plans) {
+                    (st.mode, st.plans) = (mode, plans);
+                    self.dirty |= topic::POWER;
                 }
             }
             Msg::Screens(v) => {
@@ -1858,8 +1865,7 @@ impl App {
                 if matches!(q, Quick::Main | Quick::Tray) {
                     tray::refresh();
                 }
-                self.st.mode = power::mode();
-                self.st.plans = power::plans();
+                self.plans(|| ());
                 let _ = self.to.light.send(power::Cmd::Refresh);
                 match q {
                     Quick::Wifi | Quick::Bluetooth => {

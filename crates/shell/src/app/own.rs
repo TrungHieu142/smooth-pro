@@ -179,6 +179,17 @@ impl App {
         (self.st.taskbar_pins, self.st.shortcuts) = (known.names(), known.shortcuts());
         self.st.apps = known.apps.into_iter().map(|a| os::apps::App { id: a.id, name: a.name, target: a.target, place: a.place, ..Default::default() }).collect();
     }
+    /// Change something about the power plan and find out how it is. Windows takes a tenth of a second to say so, and
+    /// a panel that is about to open must not wait for that.
+    pub fn plans(&self, first: impl FnOnce() + Send + 'static) {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let link = self.link.clone();
+        util::thread("plans", move || {
+            let _turn = TURN.lock();
+            first();
+            link.send(Msg::Plans(power::mode(), power::plans()));
+        });
+    }
     /// Keep them for the next start.
     pub(super) fn remember(&self) {
         if self.st.apps.is_empty() {
