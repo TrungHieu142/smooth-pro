@@ -1,6 +1,7 @@
 //! Springs that can be interrupted at any moment without a jump, and the motion
 //! tokens the shell is built from. No OS code.
 
+mod own;
 use std::time::{Duration, Instant};
 
 /// A mass-1 spring. `omega` is the undamped angular frequency in rad/s, `zeta` the damping ratio.
@@ -174,10 +175,6 @@ impl Motion {
     }
     pub fn content_in(&self) -> Duration {
         self.time(150.0)
-    }
-    /// The whole bar takes another colour.
-    pub fn coat(&self) -> Duration {
-        self.time(220.0)
     }
     pub fn content_out(&self) -> Duration {
         self.time(80.0)

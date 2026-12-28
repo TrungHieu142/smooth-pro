@@ -1,5 +1,7 @@
 //! Placement and reordering of the islands on a screen.
 
+mod own;
+pub use own::*;
 use crate::config::{Alignment, Island};
 use crate::{rect, Rect};
 
@@ -87,23 +89,6 @@ pub fn balance_target(row: &[(Island, Rect)], gap: f32, pin_tray: bool) -> Optio
     (slot != from).then(|| row[slot].0)
 }
 
-/// The row as it is seen: tiles that touch and belong together are one.
-pub fn blocks(row: impl IntoIterator<Item = (Island, Rect)>, same: impl Fn(Island, Island) -> bool) -> Vec<(Vec<Island>, Rect)> {
-    let mut out: Vec<(Vec<Island>, Rect)> = vec![];
-    for (i, r) in row {
-        if let Some((members, a)) = out.last_mut() {
-            if same(members[0], i) && (r.x - a.right()).abs() < 1.0 && r.y < a.bottom() && a.y < r.bottom() {
-                let (y, bottom) = (a.y.min(r.y), a.bottom().max(r.bottom()));
-                *a = rect(a.x, y, r.right() - a.x, bottom - y);
-                members.push(i);
-                continue;
-            }
-        }
-        out.push((vec![i], r));
-    }
-    out
-}
-
 /// A drag uses the slots as they were on press. Animated neighbours and live readings
 /// can move underneath the pointer without changing the insertion thresholds.
 #[derive(Clone, Debug)]
@@ -124,10 +109,6 @@ impl IslandDrag {
 
     pub fn item(&self) -> Island {
         self.slots[self.from].0[0]
-    }
-    /// A group is dragged as a whole.
-    pub fn holds(&self, i: Island) -> bool {
-        self.slots[self.from].0.contains(&i)
     }
 
     pub fn move_pointer(&mut self, x: f32) {
@@ -193,78 +174,6 @@ pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, w
     out
 }
 
-/// The outermost islands go to the edges and the space left over is shared out evenly between all of them.
-pub fn spread<K>(row: &mut [Placed<K>], width: f32, margin: f32) {
-    if row.len() < 2 {
-        return;
-    }
-    let gap = (width - 2.0 * margin - row.iter().map(|p| p.w).sum::<f32>()) / (row.len() - 1) as f32;
-    let mut x = margin;
-    for p in row {
-        p.x = x;
-        x += p.w + gap;
-    }
-}
-
-/// Spread out like that, but around one island that has its middle at `at`, whatever is on either side of it.
-/// It moves only as far as a side needs to fit in.
-pub fn spread_around<K: PartialEq>(row: &mut [Placed<K>], who: K, at: f32, width: f32, gap: f32, margin: f32) {
-    let Some(i) = row.iter().position(|p| p.kind == who) else { return spread(row, width, margin) };
-    let (before, rest) = row.split_at_mut(i);
-    let Some((mid, after)) = rest.split_first_mut() else { return };
-    let need = |side: &[Placed<K>]| side.iter().map(|p| p.w + gap).sum::<f32>();
-    mid.x = (at - mid.w / 2.0).min(width - margin - need(after) - mid.w).max(margin + need(before)).round();
-    let share = |side: &[Placed<K>], room: f32| (room - side.iter().map(|p| p.w).sum::<f32>()) / side.len().max(1) as f32;
-    let air = share(before, mid.x - margin);
-    let mut x = margin;
-    for p in before {
-        p.x = x;
-        x += p.w + air;
-    }
-    let mut x = width - margin;
-    let air = share(after, x - mid.x - mid.w);
-    for p in after.iter_mut().rev() {
-        p.x = x - p.w;
-        x = p.x - air;
-    }
-}
-
-/// How far the sides, which need `left` and `right`, push something `w` wide away from `at`.
-pub fn pushed(w: f32, at: f32, width: f32, left: f32, right: f32) -> f32 {
-    let own = at.min(width - w / 2.0).max(w / 2.0);
-    (at.min(width - right - w / 2.0).max(left + w / 2.0) - own).abs()
-}
-/// How wide it may be at most to be pushed no further than `far`.
-pub fn near(at: f32, far: f32, width: f32, left: f32, right: f32) -> f32 {
-    2.0 * (at + far - left).min(width - right - at + far)
-}
-
-/// Like `grow`, for a row that is spread out: the others stay where they are unless they are in the way.
-pub fn grow_spread<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
-    let Some(at) = row.iter().position(|p| p.kind == who) else { return row.to_vec() };
-    let (old, last) = (row[at], (width - margin - w).max(margin));
-    let new = Placed { x: (old.x + (old.w - w) * hold).round().clamp(margin, last), w, ..old };
-    let mut out = vec![new];
-    let mut limit = new.x - gap;
-    for p in row[..at].iter().rev() {
-        let x = p.x.min(limit - p.w);
-        if x < margin {
-            break;
-        }
-        out.insert(0, Placed { x, ..*p });
-        limit = x - gap;
-    }
-    let mut limit = new.x + new.w + gap;
-    for p in &row[at + 1..] {
-        let x = p.x.max(limit);
-        if x + p.w > width - margin + 0.01 {
-            break;
-        }
-        out.push(Placed { x, ..*p });
-        limit = x + p.w + gap;
-    }
-    out
-}
 
 /// How many apps fit. With overflow one slot goes to the "more" button.
 pub fn fit_apps(count: usize, slot: f32, pad: f32, room: f32) -> usize {
@@ -310,6 +219,7 @@ pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
 
 #[cfg(test)]
 mod tests {
+    mod own;
     use super::*;
     #[test]
     fn a_dropped_window_stays_on_its_screen() {
@@ -351,58 +261,6 @@ mod tests {
         assert_eq!(p[0], Placed { kind: 's', x: 8.0, w: 400.0 });
         assert!(even(&p) && p.last().unwrap().x + p.last().unwrap().w <= 992.0);
         assert_eq!(p.iter().map(|p| p.kind).collect::<String>(), "spa", "the outermost gives way");
-    }
-    #[test]
-    fn a_spread_row_touches_both_edges_with_even_gaps() {
-        let mut p = row(&[it('m', 165.0), it('p', 320.0), it('a', 800.0), it('t', 90.0), it('s', 370.0)], 1920.0, 8.0);
-        spread(&mut p, 1920.0, 0.0);
-        assert_eq!(p[0].x, 0.0);
-        assert!((p[4].x + p[4].w - 1920.0).abs() < 0.01);
-        assert!(p.windows(2).all(|w| (w[1].x - w[0].x - w[0].w - 43.75).abs() < 0.01), "{p:?}");
-        let mut one = row(&[it('a', 300.0)], 1000.0, 8.0);
-        spread(&mut one, 1000.0, 0.0);
-        assert_eq!(one[0].x, 350.0, "nothing to share out");
-    }
-    #[test]
-    fn the_middle_stays_whatever_the_sides_do() {
-        let place = |left: &[f32], right: &[f32], at: f32| {
-            let mut v: Vec<_> = left.iter().map(|w| it('l', *w)).collect();
-            v.push(it('a', 600.0));
-            v.extend(right.iter().map(|w| it('r', *w)));
-            let mut p = row(&v, 1920.0, 8.0);
-            spread_around(&mut p, 'a', at, 1920.0, 8.0, 0.0);
-            assert!(p.windows(2).all(|w| w[0].x + w[0].w + 7.5 <= w[1].x), "{p:?}");
-            assert!(left.is_empty() || p[0].x == 0.0);
-            assert!(right.is_empty() || (p.last().unwrap().x + p.last().unwrap().w - 1920.0).abs() < 0.01);
-            p[left.len()].x + 300.0
-        };
-        for (left, right) in [(&[100.0, 300.0][..], &[200.0][..]), (&[], &[200.0]), (&[50.0], &[]), (&[], &[]), (&[90.0, 90.0, 90.0], &[400.0, 100.0])] {
-            assert_eq!(place(left, right, 960.0), 960.0, "{left:?} {right:?}");
-        }
-        assert_eq!(place(&[100.0], &[200.0], 768.0), 768.0, "anywhere else as well");
-        // Only as far as it has to.
-        assert_eq!(place(&[500.0, 300.0], &[100.0], 960.0), 1116.0);
-        assert_eq!(place(&[100.0], &[700.0], 1900.0), 912.0);
-    }
-    #[test]
-    fn the_sides_push_the_middle_only_so_far() {
-        assert_eq!(pushed(600.0, 960.0, 1920.0, 400.0, 300.0), 0.0);
-        assert_eq!(pushed(600.0, 960.0, 1920.0, 700.0, 300.0), 40.0);
-        assert_eq!(pushed(600.0, 100.0, 1920.0, 0.0, 300.0), 0.0, "the edge of the screen is nobody's fault");
-        let w = near(960.0, 100.0, 1920.0, 700.0, 300.0);
-        assert_eq!((w, pushed(w, 960.0, 1920.0, 700.0, 300.0)), (720.0, 100.0));
-    }
-    #[test]
-    fn a_panel_moves_only_what_is_in_its_way_in_a_spread_row() {
-        let mut r = row(&[it('m', 100.0), it('p', 200.0), it('a', 600.0), it('s', 300.0)], 1920.0, 8.0);
-        spread(&mut r, 1920.0, 0.0);
-        let p = grow_spread(&r, 'p', 456.0, 0.5, 1920.0, 8.0, 0.0);
-        assert_eq!((p.len(), p[0].x, p[2], p[3]), (4, 0.0, r[2], r[3]));
-        let p = grow_spread(&r, 's', 384.0, 1.0, 1920.0, 8.0, 0.0);
-        assert_eq!((p[0], p[1], p[2]), (r[0], r[1], r[2]));
-        assert!((p[3].x + p[3].w - 1920.0).abs() <= 1.0);
-        let p = grow_spread(&r, 'p', 900.0, 0.5, 1920.0, 8.0, 0.0);
-        assert!(p.windows(2).all(|w| w[0].x + w[0].w + 8.0 <= w[1].x + 0.01), "{p:?}");
     }
     #[test]
     fn overflow_keeps_room_for_more() {
@@ -460,35 +318,6 @@ mod tests {
         let mut all = drag(Cpu, false).unwrap();
         all.move_pointer(900.0);
         assert_eq!(all.target(), Status);
-    }
-
-    #[test]
-    fn a_group_is_dragged_and_passed_as_one_tile() {
-        use Island::*;
-        let row = [
-            (Disk, rect(20.0, 6.0, 100.0, 40.0)),
-            (Pill, rect(120.0, 0.0, 200.0, 46.0)),
-            (Cpu, rect(328.0, 6.0, 120.0, 40.0)),
-            (Apps, rect(456.0, 6.0, 300.0, 40.0)),
-        ];
-        let same = |a, b| matches!((a, b), (Disk, Pill) | (Pill, Disk));
-        let seen = blocks(row, same);
-        assert_eq!(seen[0], (vec![Disk, Pill], rect(20.0, 0.0, 300.0, 46.0)));
-        assert_eq!(seen.len(), 3);
-        let mut d = IslandDrag::new(Pill, row.into_iter(), 200.0, false, same).unwrap();
-        assert!(d.holds(Disk) && d.holds(Pill) && !d.holds(Cpu));
-        d.move_pointer(400.0);
-        assert_eq!(d.target(), Cpu);
-        let mut p = row;
-        d.preview(&mut p, 1000.0);
-        assert_eq!([p[0].1.x, p[1].1.x, p[2].1.x, p[3].1.x], [220.0, 320.0, 20.0, 456.0]);
-        // From the other side the whole group gives way.
-        let mut d = IslandDrag::new(Cpu, row.into_iter(), 330.0, false, same).unwrap();
-        d.move_pointer(100.0);
-        assert_eq!(d.target(), Disk);
-        let mut p = row;
-        d.preview(&mut p, 1000.0);
-        assert_eq!([p[0].1.x, p[1].1.x, p[2].1.x], [148.0, 248.0, 98.0]);
     }
 
     #[test]

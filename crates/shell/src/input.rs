@@ -1,4 +1,6 @@
 //! The mouse and the keyboard.
+mod own;
+use own::*;
 use crate::acts::At;
 use crate::app::{App, Tick};
 use crate::overlay::{Cargo, Panel, Side, Slot};
@@ -17,14 +19,6 @@ use smooth_platform::{audio, clipboard, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-
-/// The menu of a tile where nothing on it has its own.
-fn slot_menu(slot: Slot) -> Menu {
-    match slot {
-        Slot::Bar(i) => Menu::Tile(i),
-        _ => Menu::Bar,
-    }
-}
 
 /// What the held mouse button is doing. Screens are given by their input window.
 pub enum Grab {
@@ -72,8 +66,6 @@ const TAKE_DRAG: f32 = 6.0;
 const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
-/// Seconds an arrow key moves the song.
-const SEEK: f64 = 5.0;
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
@@ -593,28 +585,6 @@ impl App {
                 self.after(Tick::TileDrag, 32);
             }
         }
-    }
-    fn starts_windows(&self, n: usize, x: f32, y: f32) -> bool {
-        let spot = self.screens[n].hit(&self.st, x, y).and_then(|(slot, p)| self.screens[n].spot(slot, p?));
-        spot.is_some_and(|(s, _)| matches!(s.act, Act::WindowsStart))
-    }
-    /// The click that closed the Start menu does what it would have done without it.
-    pub fn start_gone(&mut self) {
-        let Some((h, button, x, y, until)) = self.start_click else { return };
-        if wins::start_open() {
-            if Instant::now() < until {
-                self.later(Tick::StartGone, 30);
-            } else {
-                self.start_click = None;
-            }
-            return;
-        }
-        self.start_click = None;
-        // The app that was in front before is wanted now, not to be put away.
-        self.st.active = 0;
-        self.press(h, button, x, y);
-        self.release(h, button, x, y);
-        self.activated();
     }
     /// What was pressed gives way and lights up at that point; `None` when it is let go.
     fn feel(&mut self, n: usize, slot: Slot, place: Place, at: Option<(f32, f32)>) {
@@ -1254,33 +1224,6 @@ impl App {
             _ => {}
         }
     }
-    /// Next to the player the space bar and the arrows work as they do in a player,
-    /// until Tab asks for the buttons or a field takes the text.
-    fn music_key(&mut self, k: VIRTUAL_KEY, again: bool) -> bool {
-        if self.at_desk || self.shown.menu.is_some() || self.focus.is_some() || self.st.field.is_some() || !self.panel().is_some_and(|w| self.st.plays(w)) {
-            return false;
-        }
-        match k {
-            VK_SPACE if again => {}
-            VK_SPACE => self.act(Act::Media(smooth_platform::media::Cmd::Toggle), self.keyboard()),
-            VK_LEFT => self.seek(-SEEK),
-            VK_RIGHT => self.seek(SEEK),
-            VK_UP | VK_DOWN => {
-                let step = i32::from(self.st.cfg.tray.volume_step).max(1);
-                self.volume(if k == VK_UP { step } else { -step });
-            }
-            _ => return false,
-        }
-        true
-    }
-    /// Move the song by so many seconds.
-    fn seek(&mut self, by: f64) {
-        let Some(t) = self.st.track.as_mut().filter(|t| t.can_seek) else { return };
-        (t.position, t.at) = ((t.now() + by).clamp(0.0, t.duration), Instant::now());
-        let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
-        self.sought = Some(Instant::now());
-        self.dirty |= topic::MEDIA;
-    }
     /// An action started from the keyboard happens on the open panel.
     pub fn keyboard(&self) -> At {
         let monitor = if self.at_desk { crate::overlay::DESK } else { self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor) };
@@ -1692,28 +1635,11 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
     }
 }
 
-/// Where the control with this name has got to after a redraw gave places new numbers: the nearest one.
-/// `None` when no control has the name any more, as when its text says something new.
-fn same_place(name: &str, at: Place, all: &[(Place, &str)]) -> Option<Place> {
-    let far = |p: Place| match (p, at) {
-        (Place::Body(a), Place::Body(b)) | (Place::Chrome(a), Place::Chrome(b)) => a.abs_diff(b),
-        _ => usize::MAX,
-    };
-    all.iter().filter(|(_, l)| !name.is_empty() && *l == name).map(|(p, _)| *p).min_by_key(|p| far(*p))
-}
-
 #[cfg(test)]
 mod tests {
+    mod own;
     use super::*;
 
-    #[test]
-    fn focus_follows_its_control() {
-        let all = [(Place::Chrome(0), "Close"), (Place::Body(0), "Later"), (Place::Body(1), "Whole month"), (Place::Body(2), "Dismiss"), (Place::Body(4), "Dismiss")];
-        assert!(same_place("Whole month", Place::Body(45), &all) == Some(Place::Body(1)));
-        assert!(same_place("Dismiss", Place::Body(4), &all) == Some(Place::Body(4)));
-        assert!(same_place("Pause", Place::Body(0), &all).is_none());
-        assert!(same_place("", Place::Body(0), &all).is_none());
-    }
     #[test]
     fn win_b_skips_controls_and_hidden_icons() {
         let controls = [(Place::Chrome(0), &Act::Wifi(true))];

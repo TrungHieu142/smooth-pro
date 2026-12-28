@@ -1,4 +1,6 @@
 //! Small helpers shared by the other modules.
+mod own;
+pub use own::*;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::*;
@@ -314,17 +316,6 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     if let Err(e) = r {
         eprintln!("cannot start a thread: {e}");
     }
-}
-
-/// Right after signing in some services are not there yet. Ask again for a while before giving up.
-pub fn patiently<T>(f: impl Fn() -> Result<T>) -> Result<T> {
-    for _ in 0..40 {
-        if let Ok(t) = f() {
-            return Ok(t);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(500));
-    }
-    f()
 }
 
 pub fn process_path(pid: u32) -> Option<String> {

@@ -1,4 +1,5 @@
 //! English is the source language; the key is the English text itself.
+mod own;
 use crate::config::Lang;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -33,13 +34,13 @@ fn table(lang: Lang) -> &'static Table {
 
 pub fn tr(en: &'static str) -> &'static str {
     match language() {
-        lang @ (Lang::Pl | Lang::Vi) => table(lang).get(en).copied().unwrap_or(en),
+        lang @ (Lang::Pl | Lang::Vi) => own::text(lang, en).or_else(|| table(lang).get(en).copied()).unwrap_or(en),
         _ => en,
     }
 }
 
 pub fn known(en: &str) -> bool {
-    [Lang::Pl, Lang::Vi].iter().all(|&lang| table(lang).contains_key(en))
+    [Lang::Pl, Lang::Vi].iter().all(|&lang| own::text(lang, en).is_some() || table(lang).contains_key(en))
 }
 
 /// `n` of something, with Polish plural forms: `plural(5, "app", "apps", ["aplikacja", "aplikacje", "aplikacji"])`.

@@ -1,5 +1,7 @@
 //! The keys the shell answers instead of Windows. The hook has a thread to itself: whatever the
 //! rest of the program does, typing stays immediate.
+mod own;
+pub use own::*;
 use crate::Post;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -34,8 +36,6 @@ pub enum Key {
 }
 
 pub static WIN: AtomicBool = AtomicBool::new(false);
-/// Windows opens its own Start menu and search; the other shortcuts stay ours.
-pub static WINDOWS_START: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
@@ -237,12 +237,6 @@ fn mask_key() {
 fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } } }
 }
-/// Open the Start menu of Windows, or close it.
-pub fn start_menu() {
-    unsafe {
-        SendInput(&[press(VK_LWIN, false), press(VK_LWIN, true)], size_of::<INPUT>() as i32);
-    }
-}
 /// Open the Windows notification centre from the clock's context menu.
 pub fn notifications() {
     unsafe {
@@ -364,6 +358,7 @@ pub fn stop() {
 
 #[cfg(test)]
 mod tests {
+    mod own;
     use super::*;
     const ALL: On = On { win: true, start: false, alt_tab: true, volume: true, clips: true, switching: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
@@ -378,17 +373,6 @@ mod tests {
         let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (LWIN, true), (LWIN, false)]);
         assert_eq!(v[2], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
         assert!(v.iter().all(|v| !v.swallow));
-    }
-    #[test]
-    fn the_start_menu_of_windows() {
-        let on = On { start: true, ..ALL };
-        let v = run(&mut Machine::default(), &on, &[(LWIN, true), (LWIN, false)]);
-        assert_eq!(v[1], Verdict { swallow: false, mask: false, key: Some(Key::Win) });
-        // Its search too, but what is on the bar still answers, and does not open the menu afterwards.
-        assert!(run(&mut Machine::default(), &on, &[(LWIN, true), (0x53, true), (0x53, false), (LWIN, false)]).iter().all(|v| *v == Verdict::default()));
-        let v = run(&mut Machine::default(), &on, &[(LWIN, true), (0x33, true), (0x33, false), (LWIN, false)]);
-        assert_eq!(v[1].key, Some(Key::App(2, false)));
-        assert_eq!(v[3], Verdict { swallow: false, mask: true, key: None });
     }
     #[test]
     fn windows_shortcuts_stay_with_windows() {

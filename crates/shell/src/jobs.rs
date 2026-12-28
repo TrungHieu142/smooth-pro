@@ -1,4 +1,6 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
+mod own;
+use own::*;
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
 use smooth_core::date::{self, Date};
@@ -127,19 +129,6 @@ impl Loader {
     pub fn load(&self, key: String) {
         let _ = self.0.send(key);
     }
-}
-
-/// Just after signing in or while something is being installed Windows does not have every icon yet.
-fn icon_again(link: &Link, key: String) {
-    let link = link.clone();
-    thread("picture again", move || {
-        for s in [3, 10, 30, 60] {
-            std::thread::sleep(std::time::Duration::from_secs(s));
-            if let Some(p) = crate::icons::load(&key) {
-                return link.send(Msg::Icon(key, Some(p)));
-            }
-        }
-    });
 }
 
 pub struct Copied {

@@ -1,4 +1,6 @@
 //! Everything the interface can show, and everything it can ask for.
+mod own;
+pub use own::*;
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
@@ -120,15 +122,6 @@ impl Page {
         Page::Privacy,
         Page::About,
     ];
-}
-
-/// What a calendar offers to choose from. A click on its title goes one further, as in Windows 11.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Dates {
-    #[default]
-    Days,
-    Months,
-    Years,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -856,10 +849,6 @@ impl State {
             HomeMode::Hidden => false,
         }
     }
-    /// Does this panel show the player? Then the keyboard belongs to the music there.
-    pub fn plays(&self, w: &What) -> bool {
-        self.track.is_some() && !self.cfg.context.presentation && (*w == What::Home && self.cfg.home.media || *w == What::Widget(Island::Media))
-    }
     pub fn home_popup(&self) -> bool {
         !self.home_in_row() && self.cfg.bar.home_tile.transient != Popups::Off && matches!(self.pill(), Pill::Toast | Pill::Volume | Pill::Shot | Pill::Code)
     }
@@ -939,30 +928,8 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    mod own;
     use super::*;
-    #[test]
-    fn the_keys_belong_to_the_music_only_where_the_player_is() {
-        let mut st = State::new(Config::default(), os::util::system_look());
-        assert!(!st.plays(&What::Home), "nothing to play");
-        st.track = Some(os::media::Track {
-            app: String::new(),
-            title: "a".into(),
-            artist: String::new(),
-            cover: None,
-            playing: true,
-            position: 0.0,
-            duration: 9.0,
-            at: Instant::now(),
-            can_next: false,
-            can_prev: false,
-            can_seek: true,
-            sources: 1,
-        });
-        assert!(st.plays(&What::Home) && st.plays(&What::Widget(Island::Media)));
-        assert!(!st.plays(&What::Start) && !st.plays(&What::Calendar));
-        st.cfg.home.media = false;
-        assert!(!st.plays(&What::Home) && st.plays(&What::Widget(Island::Media)));
-    }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: smooth_core::config::Lang::En, accent: None });

@@ -1,4 +1,5 @@
 //! Connection, Wi-Fi networks, Bluetooth.
+mod own;
 use crate::Post;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
@@ -29,12 +30,6 @@ pub struct Bluetooth {
     pub battery: Option<u8>,
     /// Each of a pair of AirPods, and their case.
     pub pods: Option<crate::airpods::Pods>,
-}
-impl Bluetooth {
-    /// Its battery, when it is in use or was heard beside this computer.
-    pub fn level(&self) -> Option<u8> {
-        self.battery.filter(|_| self.connected || self.pods.is_some())
-    }
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Net {

@@ -1,5 +1,7 @@
 //! Small things that move on top of painted content. The compositor runs all of them; once
 //! started they cost the program nothing. Sizes are physical pixels.
+mod own;
+pub use own::*;
 use crate::gfx::{Gfx, Layer};
 use crate::glass::{fade, go, put, span, ui_color};
 use crate::painter::TextStyle;
@@ -118,16 +120,6 @@ impl Frame {
     }
 }
 
-/// What the bars of a `Wave` look like, in units of the interface.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Bars {
-    pub count: usize,
-    pub width: f32,
-    pub gap: f32,
-    pub bottom: bool,
-    pub round: bool,
-    pub dots: bool,
-}
 /// Bars that dance to the music.
 pub struct Wave {
     pub visual: ShapeVisual,

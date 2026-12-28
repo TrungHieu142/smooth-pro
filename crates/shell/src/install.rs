@@ -1,5 +1,7 @@
 //! Everything written outside the data folder: starting with Windows, the installed copy, and
 //! the connection to Claude Code. All of it belongs to the current user and can be undone.
+mod own;
+pub use own::*;
 use crate::win::{call, Call};
 use smooth_core::i18n::tr;
 use smooth_core::store::write_atomic;
@@ -75,16 +77,6 @@ pub fn set_autostart(on: bool) -> Done {
     }
 }
 
-/// Copies that were set to start with Windows before there was a task get one.
-pub fn start_early() {
-    if cfg!(feature = "msi") && exe() == home().join("smooth.exe") && autostart() && !startup::is_set(APP, &exe().to_string_lossy()) {
-        let _ = set_autostart(true);
-    }
-}
-pub fn forget_startup() {
-    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    startup::remove(APP);
-}
 
 fn folder(var: &str, rest: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)

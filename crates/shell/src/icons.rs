@@ -1,4 +1,6 @@
 //! Where pictures come from. A key is an app id, a path, or one of these prefixes.
+mod own;
+pub use own::*;
 use smooth_platform::image::Pixels;
 use smooth_platform::{apps, image};
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
@@ -17,11 +19,6 @@ pub const BIG: &str = "big:";
 
 const CLAUDE_LOGO: &[u8] = include_bytes!("../res/claude.png");
 const OPENAI_LOGO: &[u8] = include_bytes!("../res/openai.png");
-
-/// Whether a picture that is missing now may be there in a moment: icons of apps, not of files or the tray.
-pub fn may_come(key: &str) -> bool {
-    !key.is_empty() && !["preview:", BIG, "wall:", FACE, PROFILE_AVATAR, "logo:", "tray:"].iter().any(|p| key.starts_with(p)) && (!key.contains(":\\") || key.to_ascii_lowercase().ends_with(".exe"))
-}
 
 /// Slow; runs on a worker thread.
 pub fn load(key: &str) -> Option<Pixels> {
@@ -104,18 +101,5 @@ fn round(p: &mut Pixels) {
         if dx * dx + dy * dy > radius * radius {
             *pixel = [0; 4];
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_icons_of_apps_are_looked_for_again() {
-        assert!(may_come("Microsoft.Office.WINWORD.EXE.15"));
-        assert!(may_come(r"{6D809377-6AF0-444B-8957-A3773F02200E}\Cloudflare\Cloudflare WARP.exe"));
-        assert!(may_come(r"D:\Steam\steam.exe"));
-        assert!(["", "tray:1", "face:x.png", "wall:x.jpg", r"preview:C:\a.exe", r"C:\a.png", "profile-avatar:profile:chrome.userdata.default", "logo:claude"].iter().all(|k| !may_come(k)));
     }
 }

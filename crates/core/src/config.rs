@@ -1,4 +1,6 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
+mod own;
+pub use own::*;
 use crate::color::Color;
 use crate::feeds::Town;
 use serde::{Deserialize, Serialize};
@@ -327,58 +329,6 @@ pub struct Geometry {
     pub heights: BTreeMap<Island, u8>,
 }
 
-/// Where the tiles are and how much room they take. Not what they look like.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Layout {
-    #[default]
-    Tiles,
-    /// As in Windows 11: 48 px from the edge of the screen, the apps in the middle, the others at both ends.
-    Windows,
-}
-/// The places and sizes a layout begins with. The height is not among them: if it changed with the
-/// layout, every maximised window would have to be resized.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Sizes {
-    layout: Layout,
-    alignment: Alignment,
-    center_apps: bool,
-    icon_size: f32,
-    icon_gap: u8,
-    start_size: u8,
-    offset: i16,
-    apps_at: u8,
-}
-impl Sizes {
-    /// With the air around it 48 px, as high as the taskbar of Windows 11.
-    const HEIGHT: u8 = 44;
-    fn of(b: &Bar) -> Self {
-        let g = &b.geometry;
-        Self {
-            layout: g.layout,
-            alignment: b.alignment,
-            center_apps: b.center_apps,
-            icon_size: b.icon_size,
-            icon_gap: g.icon_gap,
-            start_size: g.start_size,
-            offset: g.offset,
-            apps_at: g.apps_at,
-        }
-    }
-    fn usual(layout: Layout) -> Self {
-        let bar = Self::of(&Bar::default());
-        match layout {
-            Layout::Tiles => bar,
-            Layout::Windows => Self { layout, center_apps: true, icon_size: 24.0, icon_gap: 16, start_size: 24, ..bar },
-        }
-    }
-    pub(crate) fn put(&self, b: &mut Bar) {
-        (b.alignment, b.center_apps, b.icon_size) = (self.alignment, self.center_apps, self.icon_size);
-        let g = &mut b.geometry;
-        (g.layout, g.icon_gap, g.start_size) = (self.layout, self.icon_gap, self.start_size);
-        (g.offset, g.apps_at) = (self.offset, self.apps_at);
-    }
-}
 
 impl Default for Geometry {
     fn default() -> Self {
@@ -466,54 +416,6 @@ pub struct Widgets {
     pub keep_paused: bool,
     pub waves: Waves,
     pub actions: BTreeMap<Island, WidgetAction>,
-}
-/// The bars next to the music that is playing. Sizes are units of the interface.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Waves {
-    pub show: bool,
-    /// Left of the cover instead of behind the title.
-    pub first: bool,
-    pub bars: u8,
-    pub width: u8,
-    pub gap: u8,
-    pub height: u8,
-    /// They grow from the bottom instead of from the middle.
-    pub bottom: bool,
-    pub round: bool,
-    /// Dots are left of them while it is quiet.
-    pub dots: bool,
-    /// 1 to 3.
-    pub sensitivity: u8,
-    /// `#rrggbb`; empty follows the album cover or the accent.
-    pub color: String,
-}
-impl Default for Waves {
-    fn default() -> Self {
-        Self { show: true, first: false, bars: 5, width: 3, gap: 2, height: 20, bottom: false, round: true, dots: true, sensitivity: 2, color: String::new() }
-    }
-}
-impl Waves {
-    pub fn length(&self) -> f32 {
-        let (n, w, gap) = (self.bars as f32, self.width as f32, self.gap as f32);
-        n * w + (n - 1.0) * gap
-    }
-    /// How high a bar stands at this loudness, both 0–1.
-    pub fn level(&self, v: f32) -> f32 {
-        let gain = match self.sensitivity {
-            ..=1 => 0.65,
-            2 => 1.0,
-            _ => 1.45,
-        };
-        (v * gain).clamp(0.0, 1.0)
-    }
-    fn repair(&mut self) {
-        self.bars = self.bars.clamp(1, 20);
-        self.width = self.width.clamp(1, 8);
-        self.gap = self.gap.clamp(1, 8);
-        self.height = self.height.clamp(8, 36);
-        self.sensitivity = self.sensitivity.clamp(1, 3);
-    }
 }
 impl Default for Widgets {
     fn default() -> Self {
@@ -682,48 +584,8 @@ impl Bar {
         // The other layout has a say, too, so that both are equally high.
         (self.geometry.height as f32).max(self.icons_need()).max(self.other.as_ref().map_or(0.0, |o| o.bar.icons_need()))
     }
-    fn icons_need(&self) -> f32 {
-        (self.icon_size + 8.0).max(self.geometry.start_size as f32 + 6.0)
-    }
     pub fn home_height(&self) -> f32 {
         self.tile_height(Island::Pill)
-    }
-    /// Only tiles with a background of their own can have a height of their own. In a group the highest one counts.
-    pub fn own_height(&self, i: Island) -> Option<f32> {
-        if self.geometry.shape != BarShape::Islands {
-            return None;
-        }
-        let one = [i];
-        let members = self.group(i).map_or(&one[..], |g| g);
-        let h = *members.iter().filter_map(|m| self.geometry.heights.get(m)).max()? as f32;
-        Some(if members.contains(&Island::Apps) { h.max(self.icons_need()) } else { h })
-    }
-    /// Without one the Home tile is a little higher than the others.
-    pub fn tile_height(&self, i: Island) -> f32 {
-        let usual = self.height() + if i == Island::Pill && self.geometry.shape == BarShape::Islands && !self.like_windows() { 6.0 } else { 0.0 };
-        self.own_height(i).unwrap_or(usual)
-    }
-    /// For the tile and all of its group; `None` is the usual height again.
-    pub fn set_height(&mut self, i: Island, height: Option<u8>) {
-        for m in self.group(i).cloned().unwrap_or_else(|| vec![i]) {
-            match height {
-                Some(h) => self.geometry.heights.insert(m, h),
-                None => self.geometry.heights.remove(&m),
-            };
-        }
-    }
-    pub fn like_windows(&self) -> bool {
-        self.geometry.layout == Layout::Windows
-    }
-    /// Use a layout for the first time.
-    pub(crate) fn begin(&mut self, layout: Layout) {
-        self.geometry.height = Sizes::HEIGHT;
-        Sizes::usual(layout).put(self);
-    }
-    /// The sizes this layout starts with.
-    pub fn reset_sizes(&mut self) {
-        Sizes::usual(self.geometry.layout).put(self);
-        self.geometry.height = if self.other.is_some() || self.like_windows() { Sizes::HEIGHT } else { Geometry::default().height };
     }
     pub fn app_slot(&self) -> f32 {
         (self.icon_size.max(28.0) + self.geometry.icon_gap as f32).max(32.0)
@@ -748,10 +610,6 @@ impl Bar {
         self.order.contains(&i) && !self.hidden_widgets.contains(&i)
     }
 
-    /// Is it a part of the resource cluster instead of a tile?
-    pub fn folded(&self, i: Island) -> bool {
-        self.resource_cluster && matches!(i, Island::Cpu | Island::Disk | Island::Network | Island::Ai)
-    }
     /// Whether one metric is visible inside the resource cluster.
     pub fn resource_shows(&self, i: Island) -> bool {
         matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network | Island::Ai) && self.order.contains(&i) && !self.hidden_widgets.contains(&i)
@@ -803,65 +661,6 @@ impl Bar {
         }
     }
 
-    fn group(&self, i: Island) -> Option<&Vec<Island>> {
-        self.geometry.groups.iter().find(|g| g.contains(&i))
-    }
-    pub fn same_group(&self, a: Island, b: Island) -> bool {
-        self.group(a).is_some_and(|g| g.contains(&b))
-    }
-    /// Does it share its background with another tile that is switched on?
-    pub fn grouped(&self, i: Island) -> bool {
-        self.group(i).is_some_and(|g| g.iter().any(|&o| o != i && self.shows(o) && !self.folded(o)))
-    }
-    /// The members of a group stand where its first one is.
-    fn gather(&self, order: &mut Vec<Island>) {
-        for g in &self.geometry.groups {
-            let members: Vec<_> = order.iter().copied().filter(|i| g.contains(i)).collect();
-            if let Some(at) = order.iter().position(|i| g.contains(i)) {
-                order.retain(|i| !g.contains(i));
-                order.splice(at..at, members);
-            }
-        }
-    }
-    fn gather_all(&mut self) {
-        self.ensure_tray();
-        let mut order = std::mem::take(&mut self.order);
-        self.gather(&mut order);
-        self.order = order;
-    }
-    /// Make one tile of two, or of the groups they are in.
-    pub fn join(&mut self, a: Island, b: Island) {
-        if a == b || self.same_group(a, b) {
-            return;
-        }
-        let mut all = vec![a, b];
-        for g in &self.geometry.groups {
-            if g.contains(&a) || g.contains(&b) {
-                all.extend(g.iter().filter(|i| **i != a && **i != b));
-            }
-        }
-        self.geometry.groups.retain(|g| !g.contains(&a) && !g.contains(&b));
-        self.geometry.groups.push(all);
-        self.gather_all();
-    }
-    /// Take one tile out of its group.
-    pub fn leave(&mut self, i: Island) {
-        self.gather_all();
-        for g in &mut self.geometry.groups {
-            g.retain(|o| *o != i);
-        }
-        self.geometry.groups.retain(|g| g.len() > 1);
-        self.gather_all();
-    }
-    /// Divide a group in front of this tile.
-    pub fn cut_before(&mut self, i: Island) {
-        self.gather_all();
-        let Some(n) = self.geometry.groups.iter().position(|g| g.contains(&i)) else { return };
-        let g = self.geometry.groups.remove(n);
-        let row: Vec<_> = self.order.iter().copied().filter(|o| g.contains(o)).collect();
-        let at = row.iter().position(|o| *o == i).unwrap_or(0);
-        self.geometry.groups.extend([&row[..at], &row[at..]].into_iter().filter(|g| g.len() > 1).map(<[Island]>::to_vec));
-    }
 
     /// The same order is used by the bar, the drag preview and Settings.
     pub fn arranged(&self, pin_tray: bool) -> Vec<Island> {
@@ -914,36 +713,6 @@ impl Bar {
             }
         }
         self.gather_all();
-    }
-    fn before(&self, i: Island) -> Island {
-        let at = self.order.iter().position(|o| *o == i).unwrap_or(0);
-        self.order[at.saturating_sub(1)]
-    }
-    fn after(&self, i: Island) -> Island {
-        let at = self.order.iter().position(|o| *o == i).unwrap_or(0);
-        self.order[(at + 1).min(self.order.len() - 1)]
-    }
-    fn shift(&mut self, item: Island, target: Island) {
-        if item == target || self.locked(item) {
-            return;
-        }
-        let index = |i| self.order.iter().position(|o| *o == i);
-        let (Some(from), Some(to)) = (index(item), index(target)) else { return };
-        // A locked tile stays in its slot. Moving across it swaps the nearest
-        // movable slots, in either direction, including moves via the keyboard.
-        let slots: Vec<_> = self.order.iter().enumerate().filter_map(|(n, &i)| (!self.locked(i)).then_some(n)).collect();
-        let Some(start) = slots.iter().position(|&n| n == from) else { return };
-        let end = if from < to { slots.iter().position(|&n| n >= to) } else { slots.iter().rposition(|&n| n <= to) };
-        let Some(end) = end else { return };
-        if start < end {
-            for i in start..end {
-                self.order.swap(slots[i], slots[i + 1]);
-            }
-        } else {
-            for i in (end..start).rev() {
-                self.order.swap(slots[i], slots[i + 1]);
-            }
-        }
     }
 
     /// Restore relative positions without changing which widgets the user enabled.
@@ -1127,11 +896,6 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
-impl General {
-    pub fn shows_lunar(&self) -> bool {
-        self.lunar.unwrap_or_else(|| crate::i18n::language() == Lang::Vi)
-    }
-}
 impl Default for General {
     fn default() -> Self {
         Self {
@@ -1427,6 +1191,7 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
+    mod own;
     use super::*;
     #[test]
     fn moving_over_a_locked_tile_works_in_both_directions() {
@@ -1479,33 +1244,6 @@ mod tests {
     }
 
     #[test]
-    fn each_layout_keeps_its_sizes() {
-        let mut c = Config::default();
-        (c.bar.icon_size, c.bar.geometry.height, c.bar.geometry.apps_at, c.bar.magnify, c.bar.floating_panels) = (30.0, 40, 52, true, true);
-        let own = c.bar.clone();
-        c.arrange(Layout::Windows);
-        assert_eq!((c.bar.height(), c.bar.home_height(), c.bar.app_slot(), c.bar.geometry.apps_at), (44.0, 44.0, 44.0, 50));
-        assert!(c.bar.magnify && c.bar.floating_panels, "only places and sizes");
-        c.bar.geometry.icon_gap = 12;
-        c = Config::parse(&toml::to_string_pretty(&c).unwrap());
-        c.arrange(Layout::Tiles);
-        let mut back = Bar { other: None, ..c.bar.clone() };
-        assert_eq!(std::mem::replace(&mut back.geometry.height, 40), 44, "as high as the other one");
-        assert_eq!(back, own);
-        // Whatever makes one of them higher does so for both.
-        c.bar.geometry.start_size = 40;
-        let high = c.bar.height();
-        c.arrange(Layout::Windows);
-        assert_eq!((c.bar.geometry.icon_gap, c.bar.height(), high), (12, 46.0, 46.0));
-        c.bar.geometry.height = 60;
-        c.arrange(Layout::Tiles);
-        assert_eq!(c.bar.height(), 60.0);
-        c.bar.reset_sizes();
-        c.arrange(Layout::Windows);
-        c.bar.reset_sizes();
-        assert_eq!((c.bar.geometry.icon_gap, c.bar.like_windows(), c.bar.height()), (16, true, 44.0));
-    }
-    #[test]
     fn round_trip() {
         let mut c = Config::default();
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
@@ -1531,23 +1269,6 @@ mod tests {
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
-    #[test]
-    fn a_resource_cluster_stays_in_the_group_of_the_memory_tile() {
-        use Island::*;
-        let mut c = Config::default();
-        c.bar.order = vec![Pill, Memory, Cpu, Disk, Apps, Status];
-        c.bar.geometry.groups = vec![vec![Pill, Memory, Cpu]];
-        c.bar.resource_cluster = true;
-        assert_eq!(c.bar.arranged(false), [Pill, Memory, Apps, Tray, Status]);
-        assert!(c.bar.grouped(Pill) && c.bar.same_group(Pill, Memory));
-        c.bar.geometry.groups = vec![vec![Memory, Cpu]];
-        assert!(!c.bar.grouped(Memory), "its other members are inside of it");
-        // The other layout does not have to have one.
-        c.arrange(Layout::Windows);
-        c.bar.resource_cluster = false;
-        c.arrange(Layout::Tiles);
-        assert!(c.bar.resource_cluster);
-    }
     #[test]
     fn resource_cluster_can_toggle_each_metric_without_hiding_the_group() {
         use Island::*;
@@ -1696,91 +1417,5 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
-    }
-    #[test]
-    fn grouped_tiles_stay_together_wherever_they_go() {
-        use Island::*;
-        let mut b = Config::default().bar;
-        b.order = vec![Disk, Memory, Pill, Apps, Cpu, Tray, Status];
-        b.hidden_widgets.clear();
-        b.join(Disk, Pill);
-        assert_eq!(b.arranged(false), [Disk, Pill, Memory, Apps, Cpu, Tray, Status]);
-        assert!(b.grouped(Disk) && b.grouped(Pill) && !b.grouped(Memory));
-        // To the right over one tile, then over another group, and back.
-        b.move_to(Disk, Memory);
-        assert_eq!(b.arranged(false), [Memory, Disk, Pill, Apps, Cpu, Tray, Status]);
-        b.join(Apps, Cpu);
-        b.move_to(Pill, Apps);
-        assert_eq!(b.arranged(false), [Memory, Apps, Cpu, Disk, Pill, Tray, Status]);
-        b.move_to(Disk, Cpu);
-        assert_eq!(b.arranged(false), [Memory, Disk, Pill, Apps, Cpu, Tray, Status]);
-        // A single tile goes around a group, not into it.
-        b.move_to(Memory, Disk);
-        assert_eq!(b.arranged(false), [Disk, Pill, Memory, Apps, Cpu, Tray, Status]);
-        b.move_to(Memory, Pill);
-        assert_eq!(b.arranged(false), [Memory, Disk, Pill, Apps, Cpu, Tray, Status]);
-        // Inside they change places.
-        b.move_to(Disk, Pill);
-        assert_eq!(b.arranged(false), [Memory, Pill, Disk, Apps, Cpu, Tray, Status]);
-        // Groups grow together, are divided, and a hidden member leaves nobody alone in one.
-        b.join(Disk, Apps);
-        assert_eq!(b.geometry.groups.len(), 1);
-        b.cut_before(Apps);
-        assert!(b.same_group(Pill, Disk) && b.same_group(Apps, Cpu) && !b.same_group(Disk, Apps));
-        b.toggle_widget(Disk);
-        assert!(!b.grouped(Pill));
-        b.leave(Cpu);
-        assert_eq!(b.geometry.groups.len(), 1);
-        // The system tiles pinned to the edge are no part of a group with others.
-        b.join(Apps, Tray);
-        assert_eq!(b.arranged(true), [Memory, Pill, Apps, Cpu, Tray, Status]);
-        b.geometry.groups = vec![vec![Disk, Disk], vec![Pill, Memory], vec![Memory, Cpu]];
-        b.geometry.repair();
-        assert_eq!(b.geometry.groups, [[Pill, Memory]]);
-    }
-    #[test]
-    fn tiles_and_groups_have_heights_of_their_own() {
-        use Island::*;
-        let mut c = Config::default();
-        assert_eq!((c.bar.tile_height(Pill), c.bar.tile_height(Memory)), (46.0, 40.0));
-        c.bar.set_height(Pill, Some(40));
-        c.bar.set_height(Memory, Some(60));
-        c.bar.geometry.height = 50;
-        assert_eq!([Pill, Memory, Cpu].map(|i| c.bar.tile_height(i)), [40.0, 60.0, 50.0]);
-        // A group is as high as its highest member was, and is changed as one.
-        c.bar.join(Memory, Cpu);
-        assert_eq!(c.bar.tile_height(Cpu), 60.0);
-        c.bar.set_height(Cpu, Some(36));
-        assert_eq!([Memory, Cpu].map(|i| c.bar.tile_height(i)), [36.0, 36.0]);
-        c.repair();
-        assert_eq!(toml::from_str::<Config>(&toml::to_string(&c).unwrap()).unwrap(), c);
-        c.bar.leave(Cpu);
-        c.bar.set_height(Memory, None);
-        assert_eq!([Memory, Cpu].map(|i| c.bar.tile_height(i)), [50.0, 36.0]);
-        // Icons always fit, and each layout has its own.
-        c.bar.geometry.height = 32;
-        c.bar.set_height(Apps, Some(32));
-        assert_eq!(c.bar.tile_height(Apps), c.bar.icon_size + 8.0);
-        c.arrange(Layout::Windows);
-        c.bar.geometry.heights.clear();
-        c.arrange(Layout::Tiles);
-        assert_eq!(c.bar.tile_height(Pill), 40.0);
-        // One background for all has one height.
-        c.bar.geometry.shape = BarShape::Joined;
-        assert_eq!(c.bar.tile_height(Pill), c.bar.height());
-    }
-    #[test]
-    fn waves_keep_their_looks_and_stay_within_bounds() {
-        let mut c = Config::default();
-        assert_eq!(c.bar.widgets.waves.length(), 23.0);
-        c.bar.widgets.waves = Waves { bars: 0, width: 90, gap: 0, height: 200, sensitivity: 9, color: "#FF0000".into(), bottom: true, ..Default::default() };
-        c.repair();
-        let w = c.bar.widgets.waves.clone();
-        assert_eq!((w.bars, w.width, w.gap, w.height, w.sensitivity), (1, 8, 1, 36, 3));
-        let text = toml::to_string(&c).unwrap();
-        assert_eq!(toml::from_str::<Config>(&text).unwrap().bar.widgets.waves, w);
-        // Louder with more sensitivity, silent stays silent.
-        let at = |sensitivity, v| Waves { sensitivity, ..Default::default() }.level(v);
-        assert!(at(1, 0.5) < at(2, 0.5) && at(2, 0.5) < at(3, 0.5) && at(3, 0.9) == 1.0 && at(3, 0.0) == 0.0);
     }
 }

@@ -2,6 +2,8 @@
 //!
 //! Before anything is hidden the original state is written to a file. As long as that file
 //! exists the taskbar is ours to restore: on exit, by the guard process, or on the next start.
+mod own;
+pub use own::*;
 use crate::util::data_dir;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -38,22 +40,6 @@ pub fn explorer_bars() -> Vec<HWND> {
         }
     }
     out
-}
-
-/// Wait until Explorer has put up the desktop and its taskbar. Before that there is nothing to hide, and a taskbar of
-/// ours that is there first could confuse it. `false` when there is no more need to: a copy that is running hides it.
-pub fn await_explorer(time: Duration, needless: impl Fn() -> bool) -> bool {
-    let since = Instant::now();
-    let there = || unsafe { !GetShellWindow().is_invalid() && explorer_bars().into_iter().any(|h| IsWindowVisible(h).as_bool()) };
-    loop {
-        if needless() {
-            return false;
-        }
-        if there() || since.elapsed() >= time {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(30));
-    }
 }
 
 fn data(h: HWND) -> APPBARDATA {
@@ -197,18 +183,6 @@ pub fn settle() {
     }
 }
 
-/// Explorer cuts off what its own taskbar covers. If nothing is left of a strip it does not count, and when the taskbar
-/// is hidden every maximised window grows over the whole screen and shrinks again. One pixel more and none of them moves.
-fn beyond(mut strip: RECT, bar: RECT, top: bool) -> RECT {
-    let meet = strip.left < bar.right && strip.right > bar.left && strip.top < bar.bottom && strip.bottom > bar.top;
-    if meet && top {
-        strip.bottom = strip.bottom.max(bar.bottom + 1);
-    } else if meet {
-        strip.top = strip.top.min(bar.top - 1);
-    }
-    strip
-}
-
 /// Reserves a strip along the screen edge, so maximised windows do not go under the bar.
 pub struct Strip {
     hwnd: isize,
@@ -295,19 +269,8 @@ pub fn place(args: &[String]) {
 
 #[cfg(test)]
 mod tests {
+    mod own;
     use super::*;
-    #[test]
-    fn a_strip_shows_beyond_the_taskbar_of_windows() {
-        let r = |top, bottom| RECT { left: 0, top, right: 1920, bottom };
-        assert_eq!(beyond(r(1020, 1080), r(1020, 1080), false), r(1019, 1080));
-        assert_eq!(beyond(r(1040, 1080), r(1020, 1080), false), r(1019, 1080));
-        assert_eq!(beyond(r(0, 60), r(0, 60), true), r(0, 61));
-        // Higher already, on the other side, or on another screen.
-        assert_eq!(beyond(r(1000, 1080), r(1020, 1080), false), r(1000, 1080));
-        assert_eq!(beyond(r(0, 60), r(1020, 1080), true), r(0, 60));
-        let other = RECT { left: 1920, top: 1020, right: 3840, bottom: 1080 };
-        assert_eq!(beyond(r(1020, 1080), other, false), r(1020, 1080));
-    }
     #[test]
     fn nobody_waits_for_an_explorer_that_does_not_answer() {
         let (tx, rx) = channel::<()>();

@@ -1,4 +1,6 @@
 //! The bar: the islands and the pill at rest.
+mod own;
+pub use own::*;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::{Painter, Shared};
@@ -62,10 +64,6 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
-}
-/// Two lines of text in the middle of a tile of any height.
-fn lines(r: Rect) -> (Rect, Rect) {
-    (rect(r.x, r.cy() - 17.0, r.w, 18.0), rect(r.x, r.cy(), r.w, 16.0))
 }
 pub fn pill_height(st: &State, monitor: isize) -> f32 {
     match st.pill() {
@@ -951,29 +949,6 @@ pub fn greeting(st: &State, show_name: bool) -> String {
         hello.into()
     } else {
         format!("{hello}, {name}")
-    }
-}
-/// The colour of the album cover, if that is wanted and there is one.
-fn waves(f: &mut Flow, st: &State) {
-    let w = &st.cfg.bar.widgets.waves;
-    let room = Rect { x: 0.0, y: 0.0, w: w.length() + 3.0, h: (w.height as f32).min(f.h - 6.0) };
-    let (color, bars) = (wave_color(st), wave_bars(st));
-    f.add(room.w, |ui, r| ui.out.wave = Some((r.center(room.w, room.h), color, bars)));
-}
-pub fn wave_color(st: &State) -> Color {
-    Color::parse(&st.cfg.bar.widgets.waves.color).unwrap_or_else(|| music_color(st))
-}
-pub fn wave_bars(st: &State) -> Bars {
-    let w = &st.cfg.bar.widgets.waves;
-    Bars { count: w.bars as usize, width: w.width as f32, gap: w.gap as f32, bottom: w.bottom, round: w.round, dots: w.dots }
-}
-/// The waves as a picture, for where nothing can move.
-pub fn still(p: &Painter, r: Rect, c: Color, b: Bars) {
-    let long = b.count as f32 * (b.width + b.gap) - b.gap;
-    for i in 0..b.count {
-        let h = (r.h * [0.45, 0.8, 1.0, 0.6, 0.3, 0.55, 0.9, 0.7, 0.4][i % 9]).max(b.width);
-        let y = if b.bottom { r.bottom() - h } else { r.cy() - h / 2.0 };
-        p.fill(rect(r.cx() - long / 2.0 + i as f32 * (b.width + b.gap), y, b.width, h), if b.round { b.width / 2.0 } else { 0.0 }, c);
     }
 }
 pub fn music_color(st: &State) -> Color {

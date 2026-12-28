@@ -1,4 +1,6 @@
 //! Context overrides are applied at render time and never written into the base layout.
+mod own;
+pub use own::*;
 use crate::appearance::{Finish, Ink, Paint};
 use crate::color::Color;
 use crate::config::{Alignment, Bar, Edge, Glass, Hide, Island, Size};
@@ -29,25 +31,6 @@ pub struct Display {
     pub finish: Finish,
 }
 
-/// What a flat bar is painted with, from edge to edge.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Coat {
-    pub color: String,
-    /// In percent; 0 shows the wallpaper as it is.
-    pub opacity: u8,
-}
-impl Default for Coat {
-    fn default() -> Self {
-        Self { color: Self::BLACK.into(), opacity: 100 }
-    }
-}
-impl Coat {
-    pub const BLACK: &str = "#000000";
-    pub fn paint(&self) -> Color {
-        Color::parse(&self.color).unwrap_or(Color::BLACK)
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -153,44 +136,11 @@ impl Rules {
             f.material = Some(Glass::Wallpaper);
         }
     }
-    /// Can the bar be flat? Only on a strip that windows keep clear of: elsewhere it would cover them.
-    pub fn fills(&self, bar: &Bar) -> bool {
-        (self.fill || self.flat) && !self.paused && bar.reserve_space && bar.hide == Hide::Never
-    }
-    /// And what is it painted with now?
-    pub fn coat(&self, bar: &Bar, maximized: bool) -> Option<&Coat> {
-        let coat = if maximized && self.fill { Some(&self.full) } else { self.flat.then_some(&self.desk) };
-        coat.filter(|_| self.fills(bar))
-    }
-    /// Nothing is seen of the tiles on a flat bar but what is on them: the colour is all behind them, in one piece.
-    /// So they look the same on every colour with the same text, and need not be drawn again when it changes.
-    /// Text suits the colour, or is as it would be anyway (`light`) where mostly the wallpaper is seen.
-    pub fn flatten(f: &mut Finish, color: Color, opacity: u8, light: bool) {
-        let light = match f.ink {
-            _ if opacity >= 50 => color.contrast(Color::WHITE) >= color.contrast(Color::BLACK),
-            Some(Ink::Light) => true,
-            Some(Ink::Dark) => false,
-            _ => light,
-        };
-        f.material = Some(Glass::Clear);
-        f.wallpaper_fallback = None;
-        f.opacity = Some(0);
-        f.paint = Some(Paint::Custom);
-        f.color = Some(if light { Color::BLACK } else { Color::WHITE }.hex());
-        f.ink = Some(if light { Ink::Light } else { Ink::Dark });
-        f.secondary = None;
-        f.gradient = Some(false);
-        f.legible = Some(false);
-        f.border = Some(0);
-        f.border_opacity = Some(0);
-        f.highlight = Some(0);
-        f.shadow = Some(0);
-        f.gloss = Some(false);
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    mod own;
     use super::*;
     #[test]
     fn screen_overrides_and_hotkeys_survive_a_reload() {
@@ -237,64 +187,5 @@ mod tests {
         let mut reset = base.clone();
         r.overlay(&mut reset, true, true);
         assert_eq!(base, reset);
-    }
-    #[test]
-    fn only_a_strip_that_windows_keep_clear_of_is_filled() {
-        let (mut r, mut bar) = (Rules::default(), Bar::default());
-        assert!(r.fills(&bar));
-        bar.reserve_space = false;
-        assert!(!r.fills(&bar), "maximised windows reach under the bar");
-        (bar.reserve_space, bar.hide) = (true, Hide::Always);
-        assert!(!r.fills(&bar));
-        bar.hide = Hide::Never;
-        r.paused = true;
-        assert!(!r.fills(&bar));
-        (r.paused, r.fill) = (false, false);
-        assert!(!r.fills(&bar));
-    }
-    #[test]
-    fn tiles_on_a_flat_bar_show_only_readable_content() {
-        use crate::color::{rgb, Palette};
-        let flat = |ink, color, opacity, dark| {
-            let mut f = Finish { color: Some("#808080".into()), paint: Some(Paint::Custom), ink, secondary: Some("#101010".into()), legible: Some(true), gloss: Some(true), ..Default::default() };
-            Rules::flatten(&mut f, color, opacity, dark);
-            f
-        };
-        for dark in [true, false] {
-            let base = Palette::new(dark, rgb(0x7aa2f7), 0.62);
-            for (ink, color, opacity, light) in [
-                (Some(Ink::Dark), Color::BLACK, 100, true),
-                (Some(Ink::Light), Color::WHITE, 100, false),
-                (None, rgb(0x24374e), 60, true),
-                (None, Color::BLACK, 0, dark),
-                (Some(Ink::Light), Color::WHITE, 0, true),
-                (Some(Ink::Dark), Color::BLACK, 20, false),
-            ] {
-                let f = flat(ink, color, opacity, dark);
-                let p = f.palette(base, rgb(0x7aa2f7), None, false);
-                assert_eq!((p.tint.0.a, p.tint.1.a, p.rim.a, f.gloss), (0.0, 0.0, 0.0, Some(false)));
-                assert_eq!(p.dark, light);
-                let ground = if light { Color::BLACK } else { Color::WHITE };
-                assert!(p.text.contrast(ground) > 7.0 && p.dim.contrast(ground) > 4.5);
-            }
-        }
-        assert_eq!(flat(Some(Ink::Light), Color::BLACK, 0, true), flat(Some(Ink::Light), Color::BLACK, 100, true), "from see-through to black nothing is drawn again");
-        assert_ne!(flat(Some(Ink::Light), Color::BLACK, 0, true), flat(Some(Ink::Light), Color::WHITE, 100, true));
-    }
-    #[test]
-    fn each_state_has_its_own_coat() {
-        let (mut r, mut bar) = (Rules::default(), Bar::default());
-        assert_eq!((r.coat(&bar, true), r.coat(&bar, false)), (Some(&r.full), None));
-        r.flat = true;
-        assert_eq!((r.coat(&bar, true), r.coat(&bar, false)), (Some(&r.full), Some(&r.desk)));
-        r.fill = false;
-        assert_eq!(r.coat(&bar, true), Some(&r.desk));
-        bar.hide = Hide::Always;
-        assert_eq!(r.coat(&bar, false), None);
-        r.desk = Coat { color: "nonsense".into(), opacity: 200 };
-        r.repair();
-        assert_eq!(r.desk, Coat::default());
-        let c = crate::config::Config::parse("[context]\nfill = true");
-        assert_eq!((c.context.flat, c.context.full.opacity, c.context.desk.opacity), (false, 100, 0), "an older file looks as before");
     }
 }

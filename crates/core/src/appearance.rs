@@ -1,5 +1,6 @@
 //! Layered glass settings. An absent field inherits its parent's value. Old installations
 //! have no layers and keep the original palette, including the unequal gradient stops.
+mod own;
 use crate::color::{rgb, Color, Palette};
 use crate::config::{Glass, Island, Look};
 use serde::{Deserialize, Serialize};
@@ -66,24 +67,6 @@ pub struct Finish {
 }
 
 impl Finish {
-    /// Clear glass with bright edges, as on a phone.
-    pub fn liquid() -> Self {
-        Self {
-            material: Some(Glass::Clear),
-            paint: Some(Paint::Custom),
-            color: Some("#0C0C0E".into()),
-            gradient: Some(false),
-            opacity: Some(50),
-            border: Some(1),
-            border_color: Some("#FFFFFF".into()),
-            border_opacity: Some(40),
-            shadow: Some(45),
-            reach: Some(24),
-            ink: Some(Ink::Light),
-            gloss: Some(true),
-            ..Default::default()
-        }
-    }
     pub fn overlay(&mut self, layer: &Self) {
         macro_rules! inherit {
             ($($key:ident),+) => {
