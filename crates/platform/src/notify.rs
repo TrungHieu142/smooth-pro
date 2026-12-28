@@ -1,4 +1,5 @@
 //! Notifications that other apps show.
+mod own;
 use crate::sqlite::Db;
 use crate::Post;
 use smooth_core::toast::{face, lines, link, Face};
@@ -102,10 +103,13 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         // What there was at the last look, words or not.
         let mut late = 0;
         let mut seen: Option<HashSet<u32>> = None;
+        let mut watch = own::Watch::default();
         loop {
             // The change event only works for packaged apps, so look every now and then.
             // One look costs well under a millisecond when nothing changed.
-            match rx.recv_timeout(Duration::from_millis(1500)) {
+            let told = rx.recv_timeout(Duration::from_millis(1500));
+            let asked = told.is_ok() || late > 0;
+            match told {
                 Ok(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
                 }
@@ -115,7 +119,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 Ok(Cmd::Look) | Err(RecvTimeoutError::Timeout) => {}
                 Err(_) => break,
             }
-            if !allowed(l.GetAccessStatus()) {
+            if !allowed(l.GetAccessStatus()) || !watch.due(asked) {
                 continue;
             }
             let Ok(list) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) else { continue };
