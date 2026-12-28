@@ -1,4 +1,5 @@
 //! Batteries of wireless devices as rings: the device in the middle, its level around it.
+mod panel;
 use super::bar::{bluetooth_glyph_for, bluetooth_label, Flow};
 use crate::state::*;
 use crate::ui::*;
@@ -7,6 +8,8 @@ use smooth_core::config::BatteryStyle;
 use smooth_core::i18n::tr;
 use smooth_core::Rect;
 use smooth_platform::net::Bluetooth;
+
+pub use panel::{open, panel, panel_size};
 
 const RING: f32 = 24.0;
 const GAP: f32 = 7.0;
@@ -33,7 +36,8 @@ fn level_color(c: &Palette, level: u8) -> Color {
 pub(super) fn detail(st: &State) -> String {
     let one = |(d, v): &(&Bluetooth, u8)| {
         let name = bluetooth_label(st, &d.name);
-        let Some(p) = d.pods else { return format!("{name} {v}%") };
+        let on = if d.power.live && d.power.charging { format!(", {}", tr("Charging").to_lowercase()) } else { String::new() };
+        let Some(p) = d.pods else { return format!("{name} {v}%{on}") };
         let parts = [(tr("Left"), p.left), (tr("Right"), p.right), (tr("Case"), p.case)];
         let parts: Vec<_> = parts.iter().filter_map(|(part, v)| Some(format!("{} {}%", part.to_lowercase(), (*v)?))).collect();
         format!("{name}: {}", parts.join(", "))

@@ -1,12 +1,60 @@
 //! What this build adds to `app.rs`, apart from it so that releases can change that file freely.
 use super::*;
 use smooth_core::known::{self, Known};
+use smooth_core::levels::History;
 
 pub(super) fn explorer_bar() -> isize {
     taskbar::explorer_bars().first().map_or(0, |h| h.0 as isize)
 }
 
+/// The batteries of the last days. The first time those that BatteryHub has written down, if it is there.
+pub(super) fn levels() -> History {
+    let Some(b) = bytes(&file("levels.bin")) else {
+        let mut own = History::default();
+        let theirs = std::env::var_os("LOCALAPPDATA").and_then(|d| bytes(&PathBuf::from(d).join(r"BatteryHub\Taskbar\History.bin")));
+        own.take_over(History::decode(&theirs.unwrap_or_default()), name);
+        return own;
+    };
+    History::decode(&b)
+}
+/// `None` when there is no such file. One that is busy is tried again.
+fn bytes(at: &std::path::Path) -> Option<Vec<u8>> {
+    for wait in [0, 50, 200, 600] {
+        std::thread::sleep(Duration::from_millis(wait));
+        match std::fs::read(at) {
+            Ok(b) => return Some(b),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(_) => {}
+        }
+    }
+    None
+}
+/// What we call a device of BatteryHub. `#` is a part of one.
+fn name(key: &str) -> Option<String> {
+    match key {
+        "compx:r1se" => Some("VXE R1 SE+ mouse".into()),
+        _ => key.strip_prefix("airpods:").and_then(|k| k.split_once(':')).map(|k| k.1.to_string()).filter(|n| !n.contains('#')),
+    }
+}
+
 impl App {
+    /// The devices have been asked. What they said is written down for the panel.
+    pub(super) fn keep_levels(&mut self) {
+        let (net, mut news) = (&self.st.net, false);
+        for d in net.devices.iter().filter(|d| d.power.live) {
+            if let Some(v) = d.level() {
+                news |= self.st.levels.record(&d.name, net.read, v, d.power.charging);
+            }
+        }
+        if news {
+            static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let b = self.st.levels.encode();
+            util::thread("levels", move || {
+                let _turn = TURN.lock();
+                let _ = store::write_atomic(&file("levels.bin"), &b);
+            });
+        }
+    }
     /// Nothing else gets at the program while this runs.
     pub(super) fn alone<T>(f: impl FnOnce() -> T) -> T {
         let was = BUSY.replace(true);

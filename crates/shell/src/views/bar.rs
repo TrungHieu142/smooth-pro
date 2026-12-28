@@ -208,7 +208,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Cpu => w("Processor"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
-        Island::Bluetooth => Some((tr("Bluetooth batteries").to_string(), Act::Toggle(What::Quick(Quick::Bluetooth)))),
+        Island::Bluetooth => Some((tr("Bluetooth batteries").to_string(), super::battery::open())),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),

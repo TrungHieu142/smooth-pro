@@ -1,7 +1,7 @@
 //! The battery of a mouse on its own USB receiver. Windows does not know it, so the mouse is asked, with the two
 //! requests for reading that the maker's own page uses. Nothing here changes a setting of the mouse.
 //! The protocol is described in the Linux driver for Pulsar mice; ATK and VXE speak the same one.
-use crate::net::Bluetooth;
+use crate::net::{Bluetooth, Power, Via};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -13,7 +13,7 @@ use windows::Win32::System::Threading::*;
 use windows::Win32::System::IO::*;
 
 /// Maker and product, as in the path of the device. The receiver first, then the same mouse on its cable.
-const KNOWN: &[(&str, &str)] = &[("vid_373b&pid_1085", "VXE R1 SE+ mouse"), ("vid_3554&pid_f58f", "VXE R1 SE+ mouse")];
+const KNOWN: &[(&str, &str, Via)] = &[("vid_373b&pid_1085", "VXE R1 SE+ mouse", Via::Receiver), ("vid_3554&pid_f58f", "VXE R1 SE+ mouse", Via::Cable)];
 const REPORT: u8 = 8;
 const LEN: usize = 17;
 const REACHABLE: u8 = 3;
@@ -39,9 +39,10 @@ fn request(command: u8) -> Packet {
     p[LEN - 1] = check(&p);
     p
 }
-/// What a reply to this command says, or `None` when it is something else.
-fn answer(command: u8, p: &Packet) -> Option<u8> {
-    (p[0] == REPORT && p[1] == command && p[LEN - 1] == check(p)).then_some(p[6])
+/// What a reply to this command says, or `None` when it is something else. For the battery that is the level and
+/// whether it charges.
+fn answer(command: u8, p: &Packet) -> Option<(u8, bool)> {
+    (p[0] == REPORT && p[1] == command && p[LEN - 1] == check(p)).then_some((p[6], p[7] == 1))
 }
 
 struct Handle(HANDLE);
@@ -81,7 +82,7 @@ fn listens(path: &str) -> bool {
         ok && caps.UsagePage >= 0xFF00 && caps.InputReportByteLength as usize == LEN && caps.OutputReportByteLength as usize == LEN
     }
 }
-fn ask(h: &Handle, command: u8) -> Option<u8> {
+fn ask(h: &Handle, command: u8) -> Option<(u8, bool)> {
     let event = Handle(unsafe { CreateEventW(None, true, false, None) }.ok()?);
     let mut sent = false;
     // News of the mouse and replies to other programs arrive here as well.
@@ -118,13 +119,14 @@ fn ask(h: &Handle, command: u8) -> Option<u8> {
 pub fn devices() -> Vec<Bluetooth> {
     let all = paths();
     let mut out: Vec<Bluetooth> = vec![];
-    for (id, name) in KNOWN {
+    for (id, name, via) in KNOWN {
         let Some(path) = all.iter().find(|p| p.to_ascii_lowercase().contains(id) && listens(p)) else { continue };
         let battery = open(path, GENERIC_READ.0 | GENERIC_WRITE.0).and_then(|h| {
             // A mouse that is off or asleep has nothing new to say.
-            (ask(&h, REACHABLE)? == 1).then(|| ask(&h, POWER)).flatten().filter(|v| *v <= 100)
+            (ask(&h, REACHABLE)?.0 == 1).then(|| ask(&h, POWER)).flatten().filter(|v| v.0 <= 100)
         });
-        let found = Bluetooth { name: name.to_string(), connected: battery.is_some(), battery, ..Default::default() };
+        let power = Power { live: battery.is_some(), charging: battery.is_some_and(|b| b.1 || *via == Via::Cable), via: *via };
+        let found = Bluetooth { name: name.to_string(), connected: battery.is_some(), battery: battery.map(|b| b.0), power, ..Default::default() };
         match out.iter_mut().find(|d| d.name == found.name) {
             Some(d) if !d.connected => *d = found,
             Some(_) => {}
@@ -148,10 +150,14 @@ mod tests {
         assert_eq!(request(POWER), [8, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x49]);
         // As a VXE R1 SE+ said it: 45 %, not on the cable, 3819 mV.
         let mut p: Packet = [8, 4, 0, 0, 0, 2, 0x2D, 0, 0x0E, 0xEB, 0, 0, 0, 0, 0, 0, 0x21];
-        assert_eq!((answer(POWER, &p), answer(REACHABLE, &p)), (Some(45), None));
+        assert_eq!((answer(POWER, &p), answer(REACHABLE, &p)), (Some((45, false)), None));
+        // And as it says it on the cable.
+        let mut on = p;
+        (on[7], on[16]) = (1, 0x20);
+        assert_eq!(answer(POWER, &on), Some((45, true)));
         p[6] = 46;
         assert_eq!(answer(POWER, &p), None);
-        assert_eq!(answer(REACHABLE, &[8, 3, 0, 0, 0, 1, 1, 0x14, 0x28, 0xA1, 0, 0, 0, 0, 0, 0, 0x6B]), Some(1));
+        assert_eq!(answer(REACHABLE, &[8, 3, 0, 0, 0, 1, 1, 0x14, 0x28, 0xA1, 0, 0, 0, 0, 0, 0, 0x6B]).map(|a| a.0), Some(1));
     }
     #[test]
     fn a_sleeping_mouse_keeps_its_level_for_a_while() {

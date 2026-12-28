@@ -13,6 +13,7 @@ pub mod i18n;
 pub mod ics;
 pub mod known;
 pub mod layout;
+pub mod levels;
 pub mod lunar;
 pub mod preset;
 pub mod profile;

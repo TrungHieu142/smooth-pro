@@ -255,6 +255,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "wifi" => What::Quick(Quick::Wifi),
         "bluetooth" => What::Quick(Quick::Bluetooth),
+        // What it shows and how far back: `batteries-7`, `batteries-charging`.
+        n if n.starts_with("batteries") => {
+            demo_levels(st, n.ends_with("charging"));
+            st.levels_span = [("3", 1), ("7", 2), ("30", 3)].iter().find(|x| n.ends_with(&format!("-{}", x.0))).map_or(0, |x| x.1);
+            What::Widget(Island::Bluetooth)
+        }
         "mixer" | "mixer-empty" => {
             st.mixer = true;
             if name == "mixer-empty" {
@@ -752,6 +758,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         blocked: false,
         failed: Some("Harbour Guest".into()),
         devices: vec![bt("Headphones", true, Some(80)), bt("Keyboard", false, None)],
+        read: 0,
     };
     st.wifi_ask = Some("Library".into());
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
@@ -823,4 +830,24 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];
     st
+}
+
+/// Eight days with a mouse: used by day, off at night, charged once.
+fn demo_levels(st: &mut State, charging: bool) {
+    let now = os::util::now();
+    let power = os::net::Power { live: true, charging, via: if charging { os::net::Via::Cable } else { os::net::Via::Receiver } };
+    st.net.devices.insert(0, os::net::Bluetooth { name: "Desk mouse".into(), connected: true, battery: Some(if charging { 74 } else { 62 }), power, ..Default::default() });
+    let mut level = 58.0;
+    for m in (0..8 * 24 * 6).rev() {
+        let t = now - m * 600;
+        let hour = os::util::to_local(t) / 3600 % 24;
+        let on = (100..112).contains(&m) || charging && m < 6;
+        if on || (9..22).contains(&hour) || m < 40 {
+            level = (level + if on { 4.0 } else { -0.1f32 }).clamp(5.0, 100.0);
+            st.levels.record("Desk mouse", t, (level / 5.0).round() as u8 * 5, on);
+        }
+    }
+    let end = st.levels.points("Desk mouse").last().map_or(0, |p| p.level);
+    st.net.devices[0].battery = Some(end);
+    st.levels.record("Headphones", now - 86_400, 80, false);
 }

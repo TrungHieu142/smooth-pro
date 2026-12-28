@@ -357,6 +357,7 @@ impl App {
         a.tidy();
         a.look();
         a.recall();
+        a.st.levels = levels();
         a.plans(|| ());
         a.windows();
         a.build()?;
@@ -1048,9 +1049,13 @@ impl App {
                 }
             }
             Msg::Net(n) => {
+                let read = st.net.read != n.read;
                 if st.net != n {
                     st.net = n;
                     self.dirty |= topic::NET;
+                }
+                if read {
+                    self.keep_levels();
                 }
             }
             Msg::Plans(mode, plans) => {
@@ -1883,6 +1888,7 @@ impl App {
                 self.st.drafts.remove(&Field::FindApp);
                 self.set_field(Some(Field::FindApp));
             }
+            What::Widget(Island::Bluetooth) => drop(self.to.net.send(net::Cmd::Devices)),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::ScreenTime) => {

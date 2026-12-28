@@ -1,5 +1,6 @@
 //! Connection, Wi-Fi networks, Bluetooth.
 mod own;
+pub use own::{Power, Via};
 use crate::Post;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
@@ -30,6 +31,7 @@ pub struct Bluetooth {
     pub battery: Option<u8>,
     /// Each of a pair of AirPods, and their case.
     pub pods: Option<crate::airpods::Pods>,
+    pub power: Power,
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Net {
@@ -49,6 +51,8 @@ pub struct Net {
     /// The network that could not be joined last time.
     pub failed: Option<String>,
     pub devices: Vec<Bluetooth>,
+    /// When the devices were asked last, in seconds since 1970.
+    pub read: i64,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
@@ -382,6 +386,7 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                     net.devices.extend(paired());
                     net.devices.sort_by_key(|d| !d.connected);
                 }
+                net.read = own::finish(&mut net.devices);
                 let own = own.clone();
                 crate::airpods::update(&mut net.devices, move || {
                     let _ = own.send(Cmd::Devices);

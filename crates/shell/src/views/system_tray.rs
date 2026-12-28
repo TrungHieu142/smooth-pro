@@ -177,7 +177,7 @@ pub(super) fn bar(f: &mut Flow, st: &State, ctx: Ctx) {
         if item == StatusItem::Bluetooth && cfg.bluetooth && super::battery::rings(st) {
             if !super::battery::known(st).is_empty() {
                 f.add(super::battery::button_width(f, st), |ui, r| {
-                    button(ui, r, tr("Bluetooth batteries"), &super::battery::detail(st), Act::Toggle(What::Quick(Quick::Bluetooth)), Menu::Network);
+                    button(ui, r, tr("Bluetooth batteries"), &super::battery::detail(st), super::battery::open(), Menu::Network);
                     super::battery::button(ui, r);
                 });
             }
@@ -189,7 +189,7 @@ pub(super) fn bar(f: &mut Flow, st: &State, ctx: Ctx) {
                 let width = cell + f.sh.measure(&levels, 12.0, 500, None).0.ceil() + 8.0;
                 let low = devices.iter().filter_map(|d| d.battery).min().is_some_and(|v| v <= 15);
                 f.add(width, |ui, mut r| {
-                    button(ui, r, tr("Bluetooth batteries"), &names, Act::Toggle(What::Quick(Quick::Bluetooth)), Menu::Network);
+                    button(ui, r, tr("Bluetooth batteries"), &names, super::battery::open(), Menu::Network);
                     ui.p.icon(devices.first().map_or(g::BLUETOOTH, |d| bluetooth_glyph_for(st, &d.name)), r.cut_left(cell), 16.0, if low { ui.c.bad } else { ui.c.text });
                     ui.text(&levels, r, 12.0, 500, if low { ui.c.bad } else { ui.c.dim });
                 });

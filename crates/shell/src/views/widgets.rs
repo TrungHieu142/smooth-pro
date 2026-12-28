@@ -45,6 +45,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Media => (420.0, 152.0),
             Island::Timer => (410.0, 94.0),
+            Island::Bluetooth => super::battery::panel_size(st),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
@@ -149,6 +150,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
         Island::Timer => super::home::timer(ui, a),
+        Island::Bluetooth => super::battery::panel(ui, a),
         Island::Media if st.track.is_some() && !st.cfg.context.presentation => super::home::media(ui, a),
         Island::Media => {
             let foot = a.cut_bottom(36.0);

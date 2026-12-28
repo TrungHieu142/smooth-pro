@@ -26,6 +26,8 @@ pub struct Pods {
     pub left: Option<u8>,
     pub right: Option<u8>,
     pub case: Option<u8>,
+    /// The left and the right one.
+    pub charging: [bool; 2],
 }
 static SEEN: Mutex<Option<(Pods, i16, Instant)>> = Mutex::new(None);
 static BUSY: AtomicBool = AtomicBool::new(false);
@@ -38,8 +40,9 @@ fn read(d: &[u8]) -> Option<Pods> {
     let level = |n: u8| (n <= 10).then_some(n * 10);
     let (high, low) = (level(d[6] >> 4), level(d[6] & 15));
     // Whichever of them talks puts itself first.
-    let (left, right) = if d[5] & 0x20 == 0 { (high, low) } else { (low, high) };
-    Some(Pods { model: u16::from_le_bytes([d[3], d[4]]), left, right, case: level(d[7] & 15) })
+    let (first, other) = (d[7] & 0x10 != 0, d[7] & 0x20 != 0);
+    let (left, right, charging) = if d[5] & 0x20 == 0 { (high, low, [other, first]) } else { (low, high, [first, other]) };
+    Some(Pods { model: u16::from_le_bytes([d[3], d[4]]), left, right, case: level(d[7] & 15), charging })
 }
 /// The model in the name Windows has for a paired device: `..._VID&0001004C_PID&2013\...`
 fn model(id: &str) -> Option<u16> {
@@ -106,8 +109,9 @@ pub fn update(devices: &mut [Bluetooth], tell: impl FnOnce() + Send + 'static) {
     // The connected ones come first.
     let Some(d) = devices.iter_mut().find(|d| ours(d)) else { return };
     let seen = *SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((p, ..)) = seen.filter(|s| counts(d.connected, s.1, s.2.elapsed())) {
+    if let Some((p, _, at)) = seen.filter(|s| counts(d.connected, s.1, s.2.elapsed())) {
         fill(d, p);
+        d.power.live = at.elapsed() < LISTEN * 2;
     }
     if seen.is_some_and(|s| s.2.elapsed() < AGAIN) || BUSY.swap(true, Relaxed) {
         return;
@@ -130,6 +134,7 @@ fn fill(d: &mut Bluetooth, p: Pods) {
     // The one that will be empty first counts.
     if let Some(v) = [p.left, p.right].into_iter().flatten().min().or(p.case) {
         (d.battery, d.pods) = (Some(v), Some(p));
+        d.power.charging = [(p.left, p.charging[0]), (p.right, p.charging[1])].contains(&(Some(v), true));
     }
 }
 
@@ -141,7 +146,9 @@ mod tests {
     fn what_they_broadcast() {
         let mut d = [0u8; 27];
         d[..9].copy_from_slice(&[0x07, 0x19, 0x01, 0x13, 0x20, 0x0B, 0xA8, 0x09, 0x00]);
-        assert_eq!(read(&d), Some(Pods { model: 0x2013, left: Some(100), right: Some(80), case: Some(90) }));
+        assert_eq!(read(&d), Some(Pods { model: 0x2013, left: Some(100), right: Some(80), case: Some(90), charging: [false; 2] }));
+        d[7] = 0x19;
+        assert_eq!(read(&d).map(|p| p.charging), Some([false, true]));
         d[5] = 0x2B;
         assert_eq!(read(&d).map(|p| (p.left, p.right)), Some((Some(80), Some(100))));
         // One in the closed case, and a case that says nothing.
@@ -153,7 +160,9 @@ mod tests {
     fn the_lower_one_counts() {
         let mut d = Bluetooth { name: "AirPods - Find My".into(), connected: true, ..Default::default() };
         fill(&mut d, Pods { left: Some(70), right: Some(40), case: Some(10), ..Default::default() });
-        assert_eq!(d.battery, Some(40));
+        assert_eq!((d.battery, d.power.charging), (Some(40), false));
+        fill(&mut d, Pods { left: Some(70), right: Some(40), charging: [false, true], ..Default::default() });
+        assert_eq!((d.battery, d.power.charging), (Some(40), true));
         assert!(ours(&d) && d.level() == Some(40));
         d.connected = false;
         assert_eq!(d.level(), Some(40));

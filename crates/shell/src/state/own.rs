@@ -10,7 +10,20 @@ pub enum Dates {
     Years,
 }
 
+/// What is chosen in the panel of the batteries.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Levels {
+    Device(String),
+    Span(u8),
+}
+
 impl State {
+    pub fn show_levels(&mut self, s: Levels) {
+        match s {
+            Levels::Device(n) => self.levels_of = Some(n),
+            Levels::Span(n) => self.levels_span = n,
+        }
+    }
     /// Has the Home tile both to show? Then it is the player, with the timer beside it.
     pub fn music_and_timer(&self) -> bool {
         let (bar, tile) = (&self.cfg.bar, &self.cfg.bar.home_tile);
