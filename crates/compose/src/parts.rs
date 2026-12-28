@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::time::Duration;
 use windows::core::*;
 use windows::UI::Composition::*;
-use windows_numerics::{Vector2, Vector3};
+use windows_numerics::{Vector2, Vector3, Vector4};
 
 fn v2(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }
@@ -125,7 +125,10 @@ pub struct Wave {
     pub visual: ShapeVisual,
     props: CompositionPropertySet,
     shapes: Vec<CompositionSpriteShape>,
+    /// Four bars each: a movement of all four costs no more than that of one.
     names: Vec<HSTRING>,
+    linear: LinearEasingFunction,
+    last: Cell<[f32; MOST]>,
 }
 
 impl Wave {
@@ -143,8 +146,12 @@ impl Wave {
         let (mut shapes, mut names) = (vec![], vec![]);
         let low = if look.dots { w.min(r.h) } else { 0.0 };
         for i in 0..look.count {
-            let n = HSTRING::from(format!("b{i}"));
-            props.InsertScalar(&n, 0.0)?;
+            if i % 4 == 0 {
+                let n = HSTRING::from(format!("b{}", i / 4));
+                props.InsertVector4(&n, Vector4::default())?;
+                names.push(n);
+            }
+            let n = format!("b{}.{}", i / 4, ["X", "Y", "Z", "W"][i as usize % 4]);
             let geo = c.CreateRoundedRectangleGeometry()?;
             let q = if look.round { w / 2.0 } else { 0.0 };
             geo.SetCornerRadius(v2(q, q))?;
@@ -159,9 +166,8 @@ impl Wave {
             let s = c.CreateSpriteShapeWithGeometry(&geo)?;
             visual.Shapes()?.Append(&s)?;
             shapes.push(s);
-            names.push(n);
         }
-        let w = Wave { visual, props, shapes, names };
+        let w = Wave { visual, props, shapes, names, linear: c.CreateLinearEasingFunction()?, last: Cell::new([0.0; MOST]) };
         w.color(gfx, col)?;
         Ok(w)
     }
@@ -172,9 +178,16 @@ impl Wave {
     /// Loudness of each bar, 0–1; it is reached in `time`. Those without one come to rest.
     pub fn set(&self, levels: &[f32], time: Duration) -> Result<()> {
         let c = self.props.Compositor()?;
-        for (n, v) in self.names.iter().zip(levels.iter().copied().chain(std::iter::repeat(0.0))) {
-            let a = c.CreateScalarKeyFrameAnimation()?;
-            a.InsertKeyFrameWithEasingFunction(1.0, v.clamp(0.0, 1.0), &c.CreateLinearEasingFunction()?)?;
+        let (now, was) = (four_by_four(levels), self.last.get());
+        self.last.set(now);
+        for (i, n) in self.names.iter().enumerate() {
+            let at = i * 4..i * 4 + 4;
+            if now[at.clone()] == was[at.clone()] {
+                continue;
+            }
+            let [x, y, z, w] = now[at] else { continue };
+            let a = c.CreateVector4KeyFrameAnimation()?;
+            a.InsertKeyFrameWithEasingFunction(1.0, Vector4 { X: x, Y: y, Z: z, W: w }, &self.linear)?;
             a.SetDuration(span(time))?;
             self.props.StartAnimation(n, &a)?;
         }
