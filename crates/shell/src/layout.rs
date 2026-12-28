@@ -6,7 +6,7 @@ use crate::ui::{Ctx, TIGHTEST};
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Alignment, Edge, Island, Priority, Vertical};
-use smooth_core::layout::{align, fit_apps, grow, grow_spread, near, pin_system, pushed, row, spread, spread_around, Item, Placed};
+use smooth_core::layout::{align_apps, fit_apps, grow, grow_spread, near, pin_system, pushed, row, spread, spread_around, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -20,7 +20,7 @@ pub fn strip(st: &State, ctx: Ctx) -> f32 {
 fn first_row_height(st: &State, monitor: isize) -> f32 {
     let row = st.row_height(monitor);
     if st.home_in_row() {
-        row.max(bar::pill_height(st, monitor))
+        row.max(bar::pill_height_on(st, monitor))
     } else {
         row
     }
@@ -47,7 +47,7 @@ fn position(st: &State, monitor: isize, placed: &mut [Placed<Island>], width: f3
         }
     };
     if g.anchors.is_empty() {
-        align(row, width, gap, margin, alignment, apps_at(st, width), false);
+        align_apps(row, width, gap, margin, alignment, apps_at(st, width), false);
         if let (Some(first), Some(last)) = (row.first(), row.last()) {
             let x = (first.x + g.offset as f32).min(first.x + right - (last.x + last.w)).max(left);
             move_group(row, x);
@@ -262,7 +262,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         if spreads {
             // The system group is at the edge already.
         } else if pinned && i == Island::Status {
-            align(&mut placed, ctx.w, gap, MARGIN, alignment, apps_at(st, ctx.w), true);
+            align_apps(&mut placed, ctx.w, gap, MARGIN, alignment, apps_at(st, ctx.w), true);
         } else if pinned {
             pin_system(&mut placed, ctx.w, gap, MARGIN);
         }
@@ -283,7 +283,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             };
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
-            _ if p.kind == Island::Pill => bar::pill_height(st, ctx.monitor),
+            _ if p.kind == Island::Pill => bar::pill_height_on(st, ctx.monitor),
             _ => rest,
         };
         // A taller Toast stays centred on the normal row, but on the screen where the bar touches its edge.
@@ -609,7 +609,7 @@ mod tests {
             to: crate::state::To::Sender,
         });
         let home = st.cfg.bar.home_height();
-        let height = bar::pill_height(&st, ctx.monitor);
+        let height = bar::pill_height(&st);
         let side = st.margin(ctx.monitor);
         for edge in [Edge::Top, Edge::Bottom] {
             st.cfg.bar.edge = edge;

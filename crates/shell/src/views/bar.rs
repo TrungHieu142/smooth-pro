@@ -60,15 +60,16 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let h = if i == Island::Pill { pill_height(st, ctx.monitor) } else { st.tile_height(ctx.monitor, i) };
+    let h = if i == Island::Pill { pill_height_on(st, ctx.monitor) } else { st.tile_height(ctx.monitor, i) };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
 }
-pub fn pill_height(st: &State, monitor: isize) -> f32 {
+#[allow(dead_code)]
+pub fn pill_height(st: &State) -> f32 {
     match st.pill() {
-        Pill::Toast => st.home_height(monitor).max(50.0),
-        _ => st.home_height(monitor),
+        Pill::Toast => st.cfg.bar.home_height().max(50.0),
+        _ => st.cfg.bar.home_height(),
     }
 }
 

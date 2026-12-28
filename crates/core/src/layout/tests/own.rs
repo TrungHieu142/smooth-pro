@@ -66,7 +66,7 @@ fn a_group_is_dragged_and_passed_as_one_tile() {
     let seen = blocks(row, same);
     assert_eq!(seen[0], (vec![Disk, Pill], rect(20.0, 0.0, 300.0, 46.0)));
     assert_eq!(seen.len(), 3);
-    let mut d = IslandDrag::new(Pill, row.into_iter(), 200.0, false, same).unwrap();
+    let mut d = IslandDrag::in_groups(Pill, row.into_iter(), 200.0, false, same).unwrap();
     assert!(d.holds(Disk) && d.holds(Pill) && !d.holds(Cpu));
     d.move_pointer(400.0);
     assert_eq!(d.target(), Cpu);
@@ -74,7 +74,7 @@ fn a_group_is_dragged_and_passed_as_one_tile() {
     d.preview(&mut p, 1000.0);
     assert_eq!([p[0].1.x, p[1].1.x, p[2].1.x, p[3].1.x], [220.0, 320.0, 20.0, 456.0]);
     // From the other side the whole group gives way.
-    let mut d = IslandDrag::new(Cpu, row.into_iter(), 330.0, false, same).unwrap();
+    let mut d = IslandDrag::in_groups(Cpu, row.into_iter(), 330.0, false, same).unwrap();
     d.move_pointer(100.0);
     assert_eq!(d.target(), Disk);
     let mut p = row;

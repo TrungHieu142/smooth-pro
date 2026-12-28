@@ -87,3 +87,11 @@ pub(super) fn tight_cluster(f: &mut Flow, st: &State, ctx: Ctx) {
         }
     }
 }
+
+/// `pill_height` where the tiles have heights of their own.
+pub fn pill_height_on(st: &State, monitor: isize) -> f32 {
+    match st.pill() {
+        Pill::Toast => st.home_height(monitor).max(50.0),
+        _ => st.home_height(monitor),
+    }
+}

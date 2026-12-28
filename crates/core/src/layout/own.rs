@@ -98,3 +98,27 @@ impl IslandDrag {
         self.slots[self.from].0.contains(&i)
     }
 }
+
+/// `align` with a place for the apps. The anchor may be off-centre
+/// inside the row, so clamp the shift using both ends of the actual group.
+/// `apps_at`: the middle of the apps goes there instead of that of the whole group.
+pub fn align_apps(row: &mut [Placed<Island>], width: f32, gap: f32, margin: f32, alignment: Alignment, apps_at: Option<f32>, pin_tray: bool) {
+    let (end, limit) = if pin_tray { pin_system(row, width, gap, margin) } else { (row.len(), width - margin) };
+    let group = &mut row[..end];
+    let (Some(first), Some(last)) = (group.first(), group.last()) else { return };
+    let right = last.x + last.w;
+    let left_shift = margin - first.x;
+    let right_shift = limit - right;
+    let shift = match alignment {
+        Alignment::Left => left_shift,
+        Alignment::Right => right_shift,
+        Alignment::Center => {
+            let apps = apps_at.and_then(|at| Some((at, group.iter().find(|i| i.kind == Island::Apps)?)));
+            let shift = apps.map_or(width / 2.0 - (first.x + right) / 2.0, |(at, p)| at - (p.x + p.w / 2.0));
+            shift.min(right_shift).max(left_shift)
+        }
+    };
+    for p in group {
+        p.x += shift;
+    }
+}

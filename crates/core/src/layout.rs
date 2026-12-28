@@ -43,8 +43,7 @@ pub fn pin_system(row: &mut [Placed<Island>], width: f32, gap: f32, margin: f32)
 
 /// Align the whole row or the group left after pinning. The anchor may be off-centre
 /// inside the row, so clamp the shift using both ends of the actual group.
-/// `apps_at`: the middle of the apps goes there instead of that of the whole group.
-pub fn align(row: &mut [Placed<Island>], width: f32, gap: f32, margin: f32, alignment: Alignment, apps_at: Option<f32>, pin_tray: bool) {
+pub fn align(row: &mut [Placed<Island>], width: f32, gap: f32, margin: f32, alignment: Alignment, center_apps: bool, pin_tray: bool) {
     let (end, limit) = if pin_tray { pin_system(row, width, gap, margin) } else { (row.len(), width - margin) };
     let group = &mut row[..end];
     let (Some(first), Some(last)) = (group.first(), group.last()) else { return };
@@ -55,9 +54,9 @@ pub fn align(row: &mut [Placed<Island>], width: f32, gap: f32, margin: f32, alig
         Alignment::Left => left_shift,
         Alignment::Right => right_shift,
         Alignment::Center => {
-            let apps = apps_at.and_then(|at| Some((at, group.iter().find(|i| i.kind == Island::Apps)?)));
-            let shift = apps.map_or(width / 2.0 - (first.x + right) / 2.0, |(at, p)| at - (p.x + p.w / 2.0));
-            shift.min(right_shift).max(left_shift)
+            let apps = group.iter().find(|i| center_apps && i.kind == Island::Apps);
+            let center = apps.map_or((first.x + right) / 2.0, |p| p.x + p.w / 2.0);
+            (width / 2.0 - center).min(right_shift).max(left_shift)
         }
     };
     for p in group {
@@ -100,7 +99,11 @@ pub struct IslandDrag {
 }
 
 impl IslandDrag {
-    pub fn new(item: Island, row: impl Iterator<Item = (Island, Rect)>, press: f32, pin_tray: bool, same: impl Fn(Island, Island) -> bool) -> Option<Self> {
+    pub fn new(item: Island, row: impl Iterator<Item = (Island, Rect)>, press: f32, pin_tray: bool) -> Option<Self> {
+        Self::in_groups(item, row, press, pin_tray, |_, _| false)
+    }
+    /// `same`: these two tiles are moved as one.
+    pub fn in_groups(item: Island, row: impl Iterator<Item = (Island, Rect)>, press: f32, pin_tray: bool, same: impl Fn(Island, Island) -> bool) -> Option<Self> {
         let slots = blocks(row.filter(|(i, _)| !pin_tray || !i.system()), same);
         let from = slots.iter().position(|s| s.0.contains(&item))?;
         let grip = press - slots[from].1.x;
@@ -291,7 +294,7 @@ mod tests {
             (Tray, rect(600.0, 0.0, 50.0, 40.0)),
             (Status, rect(658.0, 0.0, 200.0, 40.0)),
         ];
-        let drag = |i, pinned| IslandDrag::new(i, row.into_iter(), 346.0, pinned, |_, _| false);
+        let drag = |i, pinned| IslandDrag::new(i, row.into_iter(), 346.0, pinned);
         assert!(drag(Tray, true).is_none());
         let mut d = drag(Cpu, true).unwrap();
         let mut preview = row;

@@ -181,7 +181,7 @@ impl App {
                         let screen = &self.screens[n];
                         let second = screen.ctx.second_row(*i);
                         let row = screen.bar.iter().filter(|(kind, _)| screen.ctx.second_row(*kind) == second && (*kind != Island::Pill || self.st.home_in_row())).map(|(kind, s)| (*kind, s.rect));
-                        let Some(mut drag) = IslandDrag::new(*i, row, *px, self.st.tray_right(self.screens[n].m.id), |a, b| self.st.cfg.bar.same_group(a, b)) else { return };
+                        let Some(mut drag) = IslandDrag::in_groups(*i, row, *px, self.st.tray_right(self.screens[n].m.id), |a, b| self.st.cfg.bar.same_group(a, b)) else { return };
                         drag.move_pointer(x);
                         self.st.arranging = None;
                         self.shown.held = Some((screen.m.id, drag));

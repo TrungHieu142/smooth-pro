@@ -5,9 +5,14 @@
 #   - both have only added something: first ours, then theirs;
 #   - one has only added something before or after lines the other has changed: the changed lines with the addition around them;
 #   - both have written the same.
-# Anything else is left as it is. The names of the files where something is left are written out, and the exit code is 1.
+# Where that is not enough a Rust file is compared function by function instead of line by line: what is new in the release
+# comes in whole, what only one side has changed is taken from that side, and only the rest is put together by lines.
+#
+# What both have changed is left as it is. The names of the files where something is left are written out, and the exit
+# code is 1. With -KeepOurs our side stays there instead, with -Whole even the whole function around it. What the release
+# has at these places is written to the file -Skipped, so that it can be looked at later.
 # What comes out still has to pass the tests and the build before it is used.
-param([Parameter(Mandatory)][string]$Folder)
+param([Parameter(Mandatory)][string]$Folder, [switch]$KeepOurs, [switch]$Whole, [string]$Skipped)
 $ErrorActionPreference = 'Stop'
 
 function Same($a, $b) {
@@ -45,19 +50,23 @@ function Join-Sides($ours, $base, $theirs) {
 }
 
 $utf8 = New-Object Text.UTF8Encoding $false
+$temp = Join-Path ([IO.Path]::GetTempPath()) "smooth-ghep-$PID"
+New-Item -Type Directory -Force $temp | Out-Null
 $left = @()
-foreach ($name in @(git -C $Folder -c core.quotepath=off diff --name-only --diff-filter=U)) {
-    $path = Join-Path $Folder $name
-    # Deleted by one side, or not text: for somebody to decide.
-    $stages = @(git -C $Folder ls-files -u -- $name).Count
-    if ($stages -ne 3 -or -not (Test-Path $path)) { $left += $name; continue }
-    git -C $Folder checkout --conflict=diff3 -- $name 2>$null
-    $text = [IO.File]::ReadAllText($path, $utf8)
-    $end = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+$passed = [Collections.Generic.List[string]]::new()
+$script:found = [Collections.Generic.List[string]]::new()
+function Pass([string]$where, $ours, $theirs) {
+    $script:found.Add("## $where"); $script:found.Add('Kept:'); foreach ($l in $ours) { $script:found.Add("    $l") }
+    $script:found.Add('In the release:'); foreach ($l in $theirs) { $script:found.Add("    $l") }
+    $script:found.Add('')
+}
+function Lines([string]$text) { $l = [Collections.Generic.List[string]]::new(); $l.AddRange([string[]]($text -split "`r?`n")); , $l }
+
+# Lines with the marks of git. `$script:open` counts what could not be put together.
+function Resolve($lines, [string]$where) {
     $out = [Collections.Generic.List[string]]::new()
-    $part = ''; $open = 0; $raw = $null
-    $sides = @{}
-    foreach ($line in $text -split "`r?`n") {
+    $part = ''; $sides = @{}; $raw = $null
+    foreach ($line in $lines) {
         if ($part -eq '' -and $line -cmatch '^<<<<<<< ') {
             $part = 'ours'; $raw = [Collections.Generic.List[string]]::new()
             foreach ($s in 'ours', 'base', 'theirs') { $sides[$s] = [Collections.Generic.List[string]]::new() }
@@ -68,16 +77,152 @@ foreach ($name in @(git -C $Folder -c core.quotepath=off diff --name-only --diff
             $part = ''
             $raw.Add($line)
             $joined = Join-Sides $sides.ours $sides.base $sides.theirs
-            if ($null -eq $joined) { $open++; $out.AddRange($raw) } else { $out.AddRange($joined) }
+            if ($null -ne $joined) { $out.AddRange($joined); continue }
+            $script:open++
+            Pass $where $sides.ours $sides.theirs
+            if ($KeepOurs) { $out.AddRange($sides.ours) } else { $out.AddRange($raw) }
             continue
         }
         elseif ($part -ne '') { $sides[$part].Add($line) }
         else { $out.Add($line) }
         if ($part -ne '') { $raw.Add($line) }
     }
-    if ($part -ne '') { $left += $name; continue }
-    [IO.File]::WriteAllText($path, ($out -join $end), $utf8)
-    if ($open) { $left += $name } else { git -C $Folder add -- $name }
+    , $out
 }
+
+# A file, or what is inside `impl` and `mod`, as pieces with names. Together they are exactly the lines that went in.
+function Split-Items($lines, [int]$indent) {
+    $pad = ' ' * $indent
+    $start = "^$pad(?:pub(?:\([^)]*\))? )?(?:(?:(?:default |const |async |unsafe |extern `"\w+`" )*fn|const|static(?: mut)?|struct|enum|union|trait|type) (\w+)|(impl\b[^{]*|mod \w+)\{?)"
+    $items = [Collections.Generic.List[object]]::new(); $names = @{}
+    $loose = [Collections.Generic.List[string]]::new()
+    $add = {
+        param($name, $body, $kind)
+        $names[$name] = 1 + $names[$name]
+        $items.Add(@{ Name = "$name#$($names[$name])"; Title = $name; Lines = $body; Kind = $kind })
+    }
+    $i = 0
+    while ($i -lt $lines.Count) {
+        $m = [regex]::Match($lines[$i], $start)
+        if (-not $m.Success -or $lines[$i] -cmatch "^$pad(?:pub(?:\([^)]*\))? )?mod \w+;") { $loose.Add($lines[$i]); $i++; continue }
+        # Comments and attributes above belong to it.
+        $from = $loose.Count
+        while ($from -gt 0 -and $loose[$from - 1] -cmatch "^$pad(?://|#\[)" -and $loose[$from - 1] -cnotmatch '^//!') { $from-- }
+        $body = [Collections.Generic.List[string]]::new()
+        $body.AddRange((Slice $loose $from ($loose.Count - $from)))
+        if ($from -gt 0) { & $add "after $(if ($items.Count) { $items[$items.Count - 1].Title } else { 'the start' })" (Slice $loose 0 $from) 'loose' }
+        $loose.Clear()
+        $kind = if ($m.Groups[2].Success) { 'nest' } else { 'item' }
+        $title = if ($m.Groups[2].Success) { $m.Groups[2].Value.Trim() } else { $m.Groups[1].Value }
+        $head = $body.Count
+        $body.Add($lines[$i])
+        if ($lines[$i] -cnotmatch '[;}]\s*$') {
+            $i++
+            while ($i -lt $lines.Count) {
+                $body.Add($lines[$i])
+                if ($lines[$i] -cmatch "^$pad[}\])]" -and $lines[$i] -cnotmatch '[{(\[]\s*$') { break }
+                $i++
+            }
+        }
+        else { $kind = 'item' }
+        $i++
+        while ($i -lt $lines.Count -and $lines[$i] -eq '') { $body.Add(''); $i++ }
+        & $add $title $body $kind
+        $items[$items.Count - 1].Head = $head
+    }
+    if ($loose.Count) { & $add 'the end' $loose 'loose' }
+    , $items
+}
+function Merge-Lines($ours, $base, $theirs, [string]$where) {
+    $n = 0
+    $files = foreach ($side in $ours, $base, $theirs) { $n++; $f = Join-Path $temp "$n"; [IO.File]::WriteAllText($f, (($side -join "`n") + "`n"), $utf8); $f }
+    git merge-file --diff3 -q $files[0] $files[1] $files[2] 2>$null
+    $text = [IO.File]::ReadAllText($files[0], $utf8)
+    $before = $script:open
+    $out = Resolve (Lines $text.Substring(0, $text.Length - 1)) $where
+    if ($Whole -and $script:open -gt $before) { return , $ours }
+    , $out
+}
+function Merge-Items($ours, $base, $theirs, [int]$indent, [string]$where) {
+    $o, $b, $t = (Split-Items $ours $indent), (Split-Items $base $indent), (Split-Items $theirs $indent)
+    $inB = @{}; foreach ($x in $b) { $inB[$x.Name] = $x }
+    $inT = @{}; foreach ($x in $t) { $inT[$x.Name] = $x }
+    $inO = @{}; foreach ($x in $o) { $inO[$x.Name] = $x }
+    $none = [Collections.Generic.List[string]]::new()
+    $result = [Collections.Generic.List[object]]::new()
+    foreach ($x in $o) {
+        $old, $new = $inB[$x.Name], $inT[$x.Name]
+        $at = "$where, $($x.Title)"
+        $lines = $x.Lines
+        if ($null -eq $new) {
+            if ($null -ne $old -and (Same $x.Lines $old.Lines)) { $lines = $none }
+            elseif ($null -ne $old -and $x.Kind -ne 'loose') { $script:open++; Pass $at $x.Lines @('(removed)') }
+        }
+        elseif ((Same $x.Lines $new.Lines) -or ($null -ne $old -and (Same $new.Lines $old.Lines))) { }
+        elseif ($null -ne $old -and (Same $x.Lines $old.Lines)) { $lines = $new.Lines }
+        elseif ($x.Kind -eq 'nest' -and $null -ne $old -and $old.Kind -eq 'nest' -and $new.Kind -eq 'nest') {
+            # The first line, what is inside, and the closing brace with the empty lines after it.
+            $cut = foreach ($s in $x, $old, $new) {
+                $end = $s.Lines.Count - 1; while ($s.Lines[$end] -eq '') { $end-- }
+                @{ Head = (Slice $s.Lines 0 ($s.Head + 1)); In = (Slice $s.Lines ($s.Head + 1) ($end - $s.Head - 1)); Tail = (Slice $s.Lines $end ($s.Lines.Count - $end)) }
+            }
+            $lines = [Collections.Generic.List[string]]::new()
+            $lines.AddRange((Merge-Lines $cut[0].Head $cut[1].Head $cut[2].Head $at))
+            $lines.AddRange((Merge-Items $cut[0].In $cut[1].In $cut[2].In ($indent + 4) $at))
+            $lines.AddRange($cut[0].Tail)
+        }
+        else { $lines = Merge-Lines $x.Lines $(if ($old) { $old.Lines } else { $none }) $new.Lines $at }
+        $result.Add(@{ Name = $x.Name; Lines = $lines })
+    }
+    # What is new comes after the same neighbour as in the release.
+    $before = $null
+    foreach ($x in $t) {
+        if (-not $inO.ContainsKey($x.Name)) {
+            if ($inB.ContainsKey($x.Name)) {
+                # We have taken it out.
+                if ($x.Kind -ne 'loose' -and -not (Same $x.Lines $inB[$x.Name].Lines)) { $script:open++; Pass "$where, $($x.Title)" @('(not there)') $x.Lines }
+                continue
+            }
+            $place = 0
+            if ($null -ne $before) { for ($i = 0; $i -lt $result.Count; $i++) { if ($result[$i].Name -ceq $before) { $place = $i + 1; break } } }
+            $result.Insert($place, @{ Name = $x.Name; Lines = $x.Lines })
+        }
+        $before = $x.Name
+    }
+    $out = [Collections.Generic.List[string]]::new()
+    foreach ($r in $result) { $out.AddRange($r.Lines) }
+    , $out
+}
+
+foreach ($name in @(git -C $Folder -c core.quotepath=off diff --name-only --diff-filter=U)) {
+    $path = Join-Path $Folder $name
+    $script:found.Clear(); $script:open = 0
+    $stages = @(git -C $Folder ls-files -u -- $name | ForEach-Object { ($_ -split '\s+')[2] })
+    $sides = foreach ($n in 2, 1, 3) {
+        $f = Join-Path $temp "side$n"
+        if ($stages -contains "$n") { cmd /d /c "git -C `"$Folder`" cat-file blob `":${n}:$name`" > `"$f`" 2>nul"; , [IO.File]::ReadAllBytes($f) } else { , $null }
+    }
+    # Deleted by one side, or not text: one or the other.
+    if ($stages.Count -ne 3 -or @($sides | Where-Object { [Array]::IndexOf($_, [byte]0) -ge 0 }).Count) {
+        if (-not $KeepOurs) { $left += $name; continue }
+        if ($stages -contains '2') { git -C $Folder checkout -q --ours -- $name; git -C $Folder add -- $name } else { git -C $Folder rm -q --cached -- $name; Remove-Item $path -ErrorAction SilentlyContinue }
+        Pass $name @('(the whole file as it was)') @('(changed or removed)')
+        $passed.AddRange($script:found)
+        continue
+    }
+    $texts = foreach ($s in $sides) { $utf8.GetString($s) }
+    $end = if ($texts[0].Contains("`r`n")) { "`r`n" } else { "`n" }
+    $ours, $base, $theirs = (Lines $texts[0]), (Lines $texts[1]), (Lines $texts[2])
+    $out = Merge-Lines $ours $base $theirs $name
+    if ($script:open -and $name.EndsWith('.rs')) {
+        $script:found.Clear(); $script:open = 0
+        $out = Merge-Items $ours $base $theirs 0 $name
+    }
+    $passed.AddRange($script:found)
+    [IO.File]::WriteAllText($path, ($out -join $end), $utf8)
+    if ($script:open -and -not $KeepOurs) { $left += $name } else { git -C $Folder add -- $name }
+}
+Remove-Item $temp -Recurse -ErrorAction SilentlyContinue
+if ($Skipped -and $passed.Count) { [IO.File]::WriteAllText($Skipped, ($passed -join "`r`n"), $utf8) }
 $left
 exit [int]($left.Count -gt 0)
