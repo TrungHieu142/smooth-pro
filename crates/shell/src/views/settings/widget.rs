@@ -27,7 +27,10 @@ pub(super) fn rows(l: &mut List) {
             waves(l);
         }
         Island::Timer => l.toggle(tr("Keep timer when idle"), "", w.keep_timer, |c| c.bar.widgets.keep_timer ^= true),
-        Island::Bluetooth => l.note(tr("Shows connected mouse and headset battery levels when Windows reports them.")),
+        Island::Bluetooth => {
+            l.note(tr("Shows connected mouse and headset battery levels when Windows reports them."));
+            battery::style(l);
+        }
         Island::Ai => {
             l.button(tr("AI limits"), tr("Accounts, numbers and colours"), tr("Configure"), Act::Open(What::Settings(Page::Ai)));
             if st.cfg.ai.detail != Detail::Rings {

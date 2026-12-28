@@ -29,7 +29,7 @@ const TOAST_MAX_CHARS: usize = 64;
 pub(super) struct Flow<'u, 'a, 'p> {
     ui: Option<&'u mut Ui<'a, 'p>>,
     pub(super) sh: &'u Shared,
-    c: Palette,
+    pub(super) c: Palette,
     x: f32,
     h: f32,
 }
@@ -48,7 +48,7 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
         self.sized(s, s, size, weight, col);
     }
     /// Text in the space `like` would take, so that the island does not twitch with every digit.
-    fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
+    pub(super) fn sized(&mut self, s: &str, like: &str, size: f32, weight: u16, col: Color) {
         let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
     }
@@ -92,7 +92,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
-        s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
+        s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings || i == Island::Bluetooth && super::battery::wordless(st)).then(|| s.detail.clone());
         if ctx.tight >= 2 && s.tip.is_none() && !(i == Island::Pill && st.pill() == Pill::Toast) {
             s.tip = Some(if s.detail.is_empty() { whole.0.clone() } else { format!("{}  {}", whole.0, s.detail) });
         }
@@ -616,7 +616,7 @@ fn divider(f: &mut Flow, dense: bool) {
 }
 
 fn bluetooth_devices(st: &State) -> impl Iterator<Item = &smooth_platform::net::Bluetooth> {
-    st.net.devices.iter().filter(|d| d.connected && d.battery.is_some())
+    st.net.devices.iter().filter(|d| d.level().is_some())
 }
 
 fn automatic_bluetooth_glyph(name: &str) -> char {
@@ -661,10 +661,13 @@ pub(crate) fn bluetooth_label(st: &State, name: &str) -> String {
 }
 
 fn bluetooth_detail(st: &State) -> String {
-    bluetooth_devices(st).filter_map(|d| d.battery.map(|b| format!("{} {}%", bluetooth_label(st, &d.name), b))).collect::<Vec<_>>().join(", ")
+    super::battery::detail(st)
 }
 
 fn bluetooth(f: &mut Flow, st: &State) {
+    if super::battery::rings(st) {
+        return super::battery::tile(f, st);
+    }
     let c = f.c;
     let devices: Vec<_> = bluetooth_devices(st).collect();
     let low = devices.iter().filter_map(|d| d.battery).min().is_some_and(|b| b <= 15);

@@ -843,7 +843,7 @@ impl State {
             Island::Media => !self.cfg.context.presentation && self.track.as_ref().is_some_and(|t| t.playing || prefs.keep_paused),
             Island::Timer => self.timer.is_some() || prefs.keep_timer,
             Island::Disk => !prefs.hide_absent || self.disk().is_some(),
-            Island::Bluetooth => self.net.devices.iter().any(|d| d.connected && d.battery.is_some()),
+            Island::Bluetooth => self.net.devices.iter().any(|d| d.level().is_some()),
             Island::Ai => !prefs.hide_ai || crate::views::bar::on_bar(self).next().is_some(),
             Island::Network if prefs.quiet_kb > 0 => self.traffic.len() < 3 || self.traffic.iter().rev().take(3).any(|(a, b)| a + b >= prefs.quiet_kb as f32 * 1024.0),
             _ => true,

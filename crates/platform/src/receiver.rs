@@ -124,7 +124,7 @@ pub fn devices() -> Vec<Bluetooth> {
             // A mouse that is off or asleep has nothing new to say.
             (ask(&h, REACHABLE)? == 1).then(|| ask(&h, POWER)).flatten().filter(|v| *v <= 100)
         });
-        let found = Bluetooth { name: name.to_string(), connected: battery.is_some(), battery };
+        let found = Bluetooth { name: name.to_string(), connected: battery.is_some(), battery, ..Default::default() };
         match out.iter_mut().find(|d| d.name == found.name) {
             Some(d) if !d.connected => *d = found,
             Some(_) => {}

@@ -27,6 +27,14 @@ pub struct Bluetooth {
     pub name: String,
     pub connected: bool,
     pub battery: Option<u8>,
+    /// Each of a pair of AirPods, and their case.
+    pub pods: Option<crate::airpods::Pods>,
+}
+impl Bluetooth {
+    /// Its battery, when it is in use or was heard beside this computer.
+    pub fn level(&self) -> Option<u8> {
+        self.battery.filter(|_| self.connected || self.pods.is_some())
+    }
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Net {
@@ -259,7 +267,7 @@ fn paired() -> Vec<Bluetooth> {
             .into_iter()
             .filter_map(|d| {
                 let on = d.Properties().ok()?.Lookup(CONNECTED).ok().and_then(|v| v.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok()).unwrap_or(false);
-                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None })
+                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, ..Default::default() })
             })
             .collect())
     };
@@ -379,6 +387,10 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                     net.devices.extend(paired());
                     net.devices.sort_by_key(|d| !d.connected);
                 }
+                let own = own.clone();
+                crate::airpods::update(&mut net.devices, move || {
+                    let _ = own.send(Cmd::Devices);
+                });
             }
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());

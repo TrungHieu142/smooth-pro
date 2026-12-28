@@ -174,8 +174,15 @@ pub(super) fn bar(f: &mut Flow, st: &State, ctx: Ctx) {
                 }
             });
         }
-        if item == StatusItem::Bluetooth && cfg.bluetooth {
-            let devices: Vec<_> = st.net.devices.iter().filter(|d| d.connected && d.battery.is_some()).collect();
+        if item == StatusItem::Bluetooth && cfg.bluetooth && super::battery::rings(st) {
+            if !super::battery::known(st).is_empty() {
+                f.add(super::battery::button_width(f, st), |ui, r| {
+                    button(ui, r, tr("Bluetooth batteries"), &super::battery::detail(st), Act::Toggle(What::Quick(Quick::Bluetooth)), Menu::Network);
+                    super::battery::button(ui, r);
+                });
+            }
+        } else if item == StatusItem::Bluetooth && cfg.bluetooth {
+            let devices: Vec<_> = st.net.devices.iter().filter(|d| d.level().is_some()).collect();
             if !devices.is_empty() {
                 let levels = devices.iter().filter_map(|d| d.battery).map(|v| format!("{v}%")).collect::<Vec<_>>().join(" · ");
                 let names = devices.iter().map(|d| bluetooth_label(st, &d.name)).collect::<Vec<_>>().join(", ");

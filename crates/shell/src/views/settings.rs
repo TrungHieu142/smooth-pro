@@ -19,6 +19,7 @@ const ROW_RADIUS: f32 = 14.0;
 
 mod appearance;
 mod apps;
+mod battery;
 mod context;
 pub(crate) mod find;
 mod geometry;
@@ -626,6 +627,7 @@ fn rows(l: &mut List, p: Page) {
                 l.toggle(tr("Battery percentage"), "", t.battery_percent, |c| c.tray.battery_percent ^= true);
             }
             l.toggle(tr("Bluetooth batteries"), tr("Show mouse and headset battery levels"), t.bluetooth, |c| c.tray.bluetooth ^= true);
+            battery::style(l);
             l.section(tr("Bluetooth devices"));
             if st.net.devices.is_empty() {
                 l.note(tr("Pair a Bluetooth device in Windows to customize its icon and display name here."));

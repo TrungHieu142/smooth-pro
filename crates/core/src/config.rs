@@ -58,6 +58,7 @@ choice!(Rate { Auto, Kilobytes, Megabits });
 choice!(DayLabel { System, Short, Weekday, Iso, None });
 choice!(StatusItem { Weather, Privacy, Keyboard, Language, Network, Volume, Battery, Bluetooth, Clock, Bell, Desktop });
 choice!(BluetoothIcon { Auto, Mouse, Keyboard, Headphones, Speaker, Gamepad, Phone, Bluetooth });
+choice!(BatteryStyle { Ring, RingNumber, Number });
 choice!(WidgetAction { Panel, Settings, TaskManager });
 choice!(GroupMode { Legacy, App, Profile, Window });
 choice!(ClickAction { Cycle, Recent, List });
@@ -176,6 +177,7 @@ pub struct Config {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BluetoothCfg {
+    pub style: BatteryStyle,
     pub devices: BTreeMap<String, BluetoothOverride>,
 }
 
@@ -188,7 +190,7 @@ pub struct BluetoothOverride {
 
 impl Default for BluetoothCfg {
     fn default() -> Self {
-        Self { devices: BTreeMap::new() }
+        Self { style: BatteryStyle::Ring, devices: BTreeMap::new() }
     }
 }
 
