@@ -2210,10 +2210,14 @@ impl App {
         // By then the old copy has seen that this one is well.
         self.after(Tick::Clean, 40_000);
         let own = own.to_string();
+        let updated = news == Some(News::Updated);
         match news {
             Some(News::Updated) => self.say_update(&tr("Smooth is now {}").replace("{}", &own), tr("Click to see what is new")),
             Some(News::Failed(v)) => self.say_update(&tr("Smooth {} did not start").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
             None => {}
+        }
+        if updated {
+            self.say_kept();
         }
     }
     /// A word about a version; a click on it shows more.

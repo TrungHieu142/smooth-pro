@@ -172,6 +172,14 @@ impl App {
         (!self.run.hands_off).then(|| win::icon(self.host, on))
     }
     /// Smooth itself has a new version. That is only told, once: its changes do not fit in here by themselves.
+    /// After an update: what the release has changed too and is still ours.
+    pub(super) fn say_kept(&mut self) {
+        let Some((file, n)) = crate::update::kept() else { return };
+        self.say_update(&tr("{} places stay as you changed them").replace("{}", &n.to_string()), tr("The new version has changed them too. Click to see the list"));
+        if let Some(t) = &mut self.st.toast {
+            t.to = To::Page(file.to_string_lossy().into_owned());
+        }
+    }
     pub(super) fn origin(&mut self, r: smooth_core::release::Release) {
         let (v, page) = (r.version, r.page.clone());
         self.st.update.origin = Some(r);

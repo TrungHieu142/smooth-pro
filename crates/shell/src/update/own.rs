@@ -44,3 +44,27 @@ pub(super) fn rebuild(link: &Link, folder: &Path, r: &Release, trial: bool) -> R
     }
     Err(tr("The update stopped halfway").into())
 }
+
+/// The list `cap-nhat.ps1` has left of what stays ours in this version although the release has changed it, and how many
+/// places are on it.
+pub fn kept() -> Option<&'static (PathBuf, usize)> {
+    static KEPT: std::sync::OnceLock<Option<(PathBuf, usize)>> = std::sync::OnceLock::new();
+    KEPT.get_or_init(|| {
+        let file = Path::new(SOURCE?).join("out").join(format!("bo-qua-{}.txt", release::Version::own()));
+        let n = places(&std::fs::read_to_string(&file).ok()?);
+        (n > 0).then_some((file, n))
+    })
+    .as_ref()
+}
+fn places(list: &str) -> usize {
+    list.lines().filter(|l| l.starts_with("## ")).count()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn places_on_the_list_are_counted() {
+        assert_eq!(super::places("\u{feff}Words first.\r\n\r\n## a.rs, one\r\nx\r\n    ## not this\r\n\r\n## b.rs, two\r\n"), 2);
+        assert_eq!(super::places(""), 0);
+    }
+}

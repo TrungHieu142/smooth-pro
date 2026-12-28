@@ -887,6 +887,10 @@ fn rows(l: &mut List, p: Page) {
                     (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
                 }
                 l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
+                if let Some((file, n)) = crate::update::kept() {
+                    let act = Act::Url(file.to_string_lossy().into_owned());
+                    l.button(tr("What stays yours in this version"), &tr("{} places the new version has changed too").replace("{}", &n.to_string()), tr("See the list"), act);
+                }
                 if let Some(r) = u.origin.as_ref().filter(|r| r.version > smooth_core::release::ORIGIN_HERE) {
                     l.button(&format!("{} {}", tr("Original Smooth"), r.version), tr("Does not fit in by itself; choose what to take over"), tr("See what is new"), Act::Url(r.page.clone()));
                 }

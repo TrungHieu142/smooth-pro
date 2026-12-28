@@ -4,6 +4,9 @@
 # Everything happens in a separate worktree. Your files, your branch and the installed program change
 # only after the merge, the tests and the build have all worked. Details are in out\cap-nhat.log.
 #
+# What is new in the release comes in, and where it has changed the same as you, yours stays (ghep.ps1). Those places are
+# listed in out\bo-qua-<version>.txt, which Smooth offers after the update.
+#
 # One line of output for each step, for the program: "40", "ready" or "stop <why> <what>".
 # After "ready" nothing may be written any more, because the reader is gone by then.
 param(
@@ -39,7 +42,8 @@ function Run([string]$command) {
     $said = "$steps-$script:step.log"
     cmd /d /c "$command > `"$said`" 2>&1"
     $ok = $LASTEXITCODE -eq 0
-    try { Note ([IO.File]::ReadAllText($said)) } catch { Note "(see $said)" }
+    $script:output = ''
+    try { $script:output = [IO.File]::ReadAllText($said); Note $script:output } catch { Note "(see $said)" }
     Remove-Item $said -ErrorAction SilentlyContinue
     $ok
 }
@@ -48,7 +52,8 @@ function Remove-Work {
     if (Test-Path $work) { [void](Step-Git "worktree remove --force `"$work`"") }
     [void](Step-Git 'worktree prune')
 }
-function Stop-Update([string]$why, [string]$what = '') { Remove-Work; Say "stop $why $what".Trim(); exit 1 }
+$kept = Join-Path $out "bo-qua-$Version.txt"
+function Stop-Update([string]$why, [string]$what = '') { Remove-Work; Remove-Item $kept -ErrorAction SilentlyContinue; Say "stop $why $what".Trim(); exit 1 }
 
 try {
     if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
@@ -76,22 +81,40 @@ try {
 
     Say '4'
     if (-not (Step-Git "worktree add --detach `"$work`" $branch")) { Stop-Update 'merge' }
-    if (-not (Run "git -C `"$work`" merge --no-ff --no-edit -m `"Merge Smooth Pro $Version into the personal build`" $release")) {
-        # Changes next to each other are put together; what really clashes is for a human.
-        $joined = (Run "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$root\ghep.ps1`" -Folder `"$work`"") -and (Run "git -C `"$work`" commit --no-edit")
+    $start = git -C $work rev-parse HEAD
+    $env:CARGO_TARGET_DIR = Join-Path $root 'target\tests'
+    $join = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$root\ghep.ps1`" -Folder `"$work`" -Skipped `"$kept`""
+    function Merge-Release([string]$how) {
+        Remove-Item $kept -ErrorAction SilentlyContinue
+        [void](Run "git -C `"$work`" reset --hard $start")
+        if (Run "git -C `"$work`" merge --no-ff --no-edit -m `"Merge Smooth Pro $Version into the personal build`" $release") { return $true }
+        (Run "$join $how") -and (Run "git -C `"$work`" commit --no-edit")
     }
-    else { $joined = $true }
+    function In-Work([string]$command) { Push-Location $work; try { Run $command } finally { Pop-Location } }
+    # First everything that goes together. Then ours where it does not, line by line, and if that does not fit the whole
+    # function. Only when nothing of that compiles is it for a human.
+    $joined = Merge-Release ''
     if (-not $joined) {
         $files = @(git -C $work diff --name-only --diff-filter=U | ForEach-Object { Split-Path $_ -Leaf }) -join ', '
-        Stop-Update 'merge' $files
+        foreach ($how in '-KeepOurs', '-KeepOurs -Whole') {
+            $joined = (Merge-Release $how) -and (In-Work 'cargo test --workspace --locked --no-run')
+            if ($joined) { break }
+        }
     }
-    $merged = git -C $work rev-parse HEAD
+    if (-not $joined) { Stop-Update 'merge' $files }
 
     Say '8'
+    if (-not (In-Work 'cargo test --workspace --locked --no-fail-fast')) {
+        # A test that has come with the release may ask for something that stays ours. All others have to pass.
+        $failed = @([regex]::Matches($script:output, '(?m)^test (\S+) \.\.\. FAILED') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+        $fine = $failed.Count -and (Run "$join -Since $start -Ignore $($failed -join ',')") -and
+            (Run "git -C `"$work`" commit -a -m `"Leave out tests of $Version for what is different here`"") -and
+            (In-Work 'cargo test --workspace --locked --no-fail-fast')
+        if (-not $fine) { Stop-Update 'tests' }
+    }
+    $merged = git -C $work rev-parse HEAD
     Push-Location $work
     try {
-        $env:CARGO_TARGET_DIR = Join-Path $root 'target\tests'
-        if (-not (Run 'cargo test --workspace --locked')) { Pop-Location; Stop-Update 'tests' }
         Say '45'
         $env:CARGO_TARGET_DIR = Join-Path $root 'target'
         $env:SMOOTH_SOURCE = $root

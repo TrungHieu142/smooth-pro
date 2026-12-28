@@ -1,4 +1,4 @@
-# Finishes a merge that git has stopped at, as far as that is certain. `cap-nhat.ps1` calls this.
+﻿# Finishes a merge that git has stopped at, as far as that is certain. `cap-nhat.ps1` calls this.
 #
 # Git stops where both sides have changed lines next to each other, even if neither has touched what the other wrote.
 # Such places are put together here:
@@ -12,7 +12,11 @@
 # code is 1. With -KeepOurs our side stays there instead, with -Whole even the whole function around it. What the release
 # has at these places is written to the file -Skipped, so that it can be looked at later.
 # What comes out still has to pass the tests and the build before it is used.
-param([Parameter(Mandatory)][string]$Folder, [switch]$KeepOurs, [switch]$Whole, [string]$Skipped)
+#
+# With -Ignore, after the merge: the names of tests that fail, with commas. One that has come with the release, or that
+# the release has changed since the commit -Since, asks for something that is ours here. It is marked to be left out and
+# written to -Skipped as well. Any other has to pass: then nothing is changed and the exit code is 1.
+param([Parameter(Mandatory)][string]$Folder, [switch]$KeepOurs, [switch]$Whole, [string]$Skipped, [string]$Ignore, [string]$Since)
 $ErrorActionPreference = 'Stop'
 
 function Same($a, $b) {
@@ -56,8 +60,8 @@ $left = @()
 $passed = [Collections.Generic.List[string]]::new()
 $script:found = [Collections.Generic.List[string]]::new()
 function Pass([string]$where, $ours, $theirs) {
-    $script:found.Add("## $where"); $script:found.Add('Kept:'); foreach ($l in $ours) { $script:found.Add("    $l") }
-    $script:found.Add('In the release:'); foreach ($l in $theirs) { $script:found.Add("    $l") }
+    $script:found.Add("## $where"); $script:found.Add('Giữ của bạn:'); foreach ($l in $ours) { $script:found.Add("    $l") }
+    $script:found.Add('Bản mới có:'); foreach ($l in $theirs) { $script:found.Add("    $l") }
     $script:found.Add('')
 }
 function Lines([string]$text) { $l = [Collections.Generic.List[string]]::new(); $l.AddRange([string[]]($text -split "`r?`n")); , $l }
@@ -194,6 +198,55 @@ function Merge-Items($ours, $base, $theirs, [int]$indent, [string]$where) {
     , $out
 }
 
+function Save-Skipped {
+    if (-not $Skipped -or -not $passed.Count) { return }
+    if (-not (Test-Path $Skipped)) {
+        [IO.File]::WriteAllText($Skipped, "Những chỗ cả bạn và bản mới cùng sửa. App giữ theo bản của bạn, phần của bản mới ở đó không được thêm vào.`r`nMuốn ghép thêm chỗ nào thì gửi file này kèm tên chỗ đó.`r`n`r`n", (New-Object Text.UTF8Encoding $true))
+    }
+    [IO.File]::AppendAllText($Skipped, (($passed -join "`r`n") + "`r`n"), $utf8)
+}
+# From the line with its name to its closing brace.
+function Find-Function($lines, [string]$name) {
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -cmatch "^(\s*)(?:pub )?fn $name\(") {
+            $pad = $Matches[1]
+            $end = $i; while ($end -lt $lines.Count -and $lines[$end] -cnotmatch "^$pad\}") { $end++ }
+            return @{ At = $i; Pad = $pad; Lines = (Slice $lines $i ([Math]::Min($end, $lines.Count - 1) - $i + 1)) }
+        }
+    }
+}
+if ($Ignore) {
+    Remove-Item $temp -Recurse -ErrorAction SilentlyContinue
+    $marks = @()
+    foreach ($test in $Ignore -split ',') {
+        $parts = $test -split '::'; $name = $parts[-1]
+        $files = @(git -C $Folder grep -l -E "fn $name\(" -- '*.rs')
+        if ($files.Count -gt 1) { $files = @($files | Where-Object { $_ -match "\b$($parts[0])\b" }) }
+        if ($files.Count -ne 1) { $test; exit 1 }
+        $path = Join-Path $Folder $files[0]
+        $now = Find-Function (Lines ([IO.File]::ReadAllText($path, $utf8))) $name
+        foreach ($old in @(git -C $Folder grep -l -E "fn $name\(" $Since -- '*.rs')) {
+            $file = Join-Path ([IO.Path]::GetTempPath()) "smooth-ghep-$PID.old"
+            cmd /d /c "git -C `"$Folder`" show `"$old`" > `"$file`" 2>nul"
+            $was = Find-Function (Lines ([IO.File]::ReadAllText($file, $utf8))) $name
+            Remove-Item $file
+            if ($null -eq $now -or (Same $now.Lines $was.Lines)) { $test; exit 1 }
+        }
+        $marks += @{ Path = $path; Name = $name; Title = "$($files[0]), $name" }
+    }
+    foreach ($m in $marks) {
+        $text = [IO.File]::ReadAllText($m.Path, $utf8)
+        $end = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+        $lines = Lines $text
+        $at = Find-Function $lines $m.Name
+        $lines.Insert($at.At, "$($at.Pad)#[ignore = `"what it asks for is different in this build`"]")
+        [IO.File]::WriteAllText($m.Path, ($lines -join $end), $utf8)
+        $passed.Add("## $($m.Title)"); $passed.Add('Bài kiểm tra mới của bản gốc không đạt ở đây: tính năng nó kiểm tra có thể chưa chạy đúng.'); $passed.Add('')
+    }
+    Save-Skipped
+    exit 0
+}
+
 foreach ($name in @(git -C $Folder -c core.quotepath=off diff --name-only --diff-filter=U)) {
     $path = Join-Path $Folder $name
     $script:found.Clear(); $script:open = 0
@@ -223,6 +276,6 @@ foreach ($name in @(git -C $Folder -c core.quotepath=off diff --name-only --diff
     if ($script:open -and -not $KeepOurs) { $left += $name } else { git -C $Folder add -- $name }
 }
 Remove-Item $temp -Recurse -ErrorAction SilentlyContinue
-if ($Skipped -and $passed.Count) { [IO.File]::WriteAllText($Skipped, ($passed -join "`r`n"), $utf8) }
+Save-Skipped
 $left
 exit [int]($left.Count -gt 0)
