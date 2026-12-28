@@ -624,6 +624,9 @@ impl App {
                 }
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
+                if self.st.cfg.tray.bluetooth || self.st.cfg.bar.shows(Island::Bluetooth) {
+                    let _ = self.to.net.send(net::Cmd::Devices);
+                }
                 self.screen_time();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
@@ -1968,6 +1971,9 @@ impl App {
                     self.st.adapters = os::stats::adapters();
                     self.later(Tick::Stats, 0);
                 }
+                if *page == Page::SystemTray {
+                    let _ = self.to.net.send(net::Cmd::Devices);
+                }
                 self.st.color_fields();
                 let c = &self.st.cfg;
                 let game_paths = c.games.exes.join("; ");
@@ -2547,6 +2553,9 @@ impl App {
         }
         if now.tray.seconds && !was.tray.seconds {
             self.st.now = util::local_now();
+        }
+        if (now.tray.bluetooth || now.bar.shows(Island::Bluetooth)) && (!was.tray.bluetooth || !was.bar.shows(Island::Bluetooth)) {
+            let _ = self.to.net.send(net::Cmd::Devices);
         }
         if was.weather.town != now.weather.town {
             self.st.weather = None;

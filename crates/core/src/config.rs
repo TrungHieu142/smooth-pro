@@ -56,7 +56,8 @@ choice!(
 choice!(Gauge { Auto, Text, Ring, Chart, Combined });
 choice!(Rate { Auto, Kilobytes, Megabits });
 choice!(DayLabel { System, Short, Weekday, Iso, None });
-choice!(StatusItem { Weather, Privacy, Keyboard, Language, Network, Volume, Battery, Clock, Bell, Desktop });
+choice!(StatusItem { Weather, Privacy, Keyboard, Language, Network, Volume, Battery, Bluetooth, Clock, Bell, Desktop });
+choice!(BluetoothIcon { Auto, Mouse, Keyboard, Headphones, Speaker, Gamepad, Phone, Bluetooth });
 choice!(WidgetAction { Panel, Settings, TaskManager });
 choice!(GroupMode { Legacy, App, Profile, Window });
 choice!(ClickAction { Cycle, Recent, List });
@@ -115,6 +116,7 @@ pub enum Island {
     Cpu,
     Disk,
     Network,
+    Bluetooth,
     Ai,
     Github,
     ScreenTime,
@@ -133,6 +135,7 @@ impl Island {
         Island::Cpu,
         Island::Disk,
         Island::Network,
+        Island::Bluetooth,
         Island::Ai,
         Island::Github,
         Island::ScreenTime,
@@ -166,6 +169,33 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    /// Per-device Bluetooth presentation overrides, keyed by the Windows device name.
+    pub bluetooth: BluetoothCfg,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BluetoothCfg {
+    pub devices: BTreeMap<String, BluetoothOverride>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BluetoothOverride {
+    pub icon: BluetoothIcon,
+    pub label: String,
+}
+
+impl Default for BluetoothCfg {
+    fn default() -> Self {
+        Self { devices: BTreeMap::new() }
+    }
+}
+
+impl Default for BluetoothOverride {
+    fn default() -> Self {
+        Self { icon: BluetoothIcon::Auto, label: String::new() }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -917,7 +947,7 @@ impl Bar {
     /// Restore relative positions without changing which widgets the user enabled.
     pub fn reset_order(&mut self) {
         use Island::*;
-        let default = [Disk, Network, Memory, Cpu, Github, ScreenTime, Wallpaper, Media, Timer, Pill, Apps, Ai, Tray, Status];
+        let default = [Disk, Network, Bluetooth, Memory, Cpu, Github, ScreenTime, Wallpaper, Media, Timer, Pill, Apps, Ai, Tray, Status];
         self.order.sort_by_key(|i| default.iter().position(|d| d == i));
         self.gather_all();
     }
@@ -965,6 +995,8 @@ pub struct SystemTray {
     pub volume: bool,
     pub battery: bool,
     pub battery_percent: bool,
+    /// Show battery levels reported by connected Bluetooth devices.
+    pub bluetooth: bool,
     pub privacy: bool,
     pub clock: bool,
     pub two_rows: bool,
@@ -1004,6 +1036,7 @@ impl Default for SystemTray {
             volume: true,
             battery: true,
             battery_percent: true,
+            bluetooth: false,
             privacy: true,
             clock: true,
             two_rows: true,
@@ -1271,6 +1304,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            bluetooth: section(&t, "bluetooth"),
         };
         c.adopt_sizes();
         c.repair();
@@ -1355,6 +1389,11 @@ impl Config {
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         self.repair_other();
+        self.bluetooth.devices.retain(|key, value| {
+            let keep = !key.trim().is_empty();
+            value.label = value.label.chars().filter(|c| !c.is_control()).take(40).collect();
+            keep
+        });
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -1521,6 +1560,33 @@ mod tests {
         c.bar.toggle_widget(Memory);
         assert!(!c.bar.shows(Memory));
         assert_eq!(c.bar.arranged(false), [Pill, Apps, Tray, Status]);
+    }
+
+    #[test]
+    fn bluetooth_battery_tile_uses_the_normal_order_controls() {
+        use Island::*;
+        let mut c = Config::default();
+        c.bar.toggle_widget(Bluetooth);
+        assert!(c.bar.shows(Bluetooth));
+        assert!(c.bar.arranged(false).contains(&Bluetooth));
+        c.bar.move_to(Bluetooth, Disk);
+        let order = c.bar.arranged(false);
+        assert!(order.windows(2).any(|pair| pair == [Bluetooth, Disk]));
+        c.bar.toggle_widget(Bluetooth);
+        assert!(!c.bar.shows(Bluetooth));
+    }
+
+    #[test]
+    fn bluetooth_device_overrides_round_trip_and_repair() {
+        let mut c = Config::default();
+        c.bluetooth.devices.insert("MX Master 3S".into(), BluetoothOverride { icon: BluetoothIcon::Mouse, label: "Desk mouse".into() });
+        let saved = toml::to_string_pretty(&c).unwrap();
+        let read = Config::parse(&saved);
+        assert_eq!(read.bluetooth.devices["MX Master 3S"].icon, BluetoothIcon::Mouse);
+        assert_eq!(read.bluetooth.devices["MX Master 3S"].label, "Desk mouse");
+        let repaired = Config::parse("[bluetooth.devices.\"\"]\nicon = \"mouse\"\n[bluetooth.devices.\"Keyboard\"]\nlabel = \"A\\nB\"");
+        assert!(!repaired.bluetooth.devices.contains_key(""));
+        assert_eq!(repaired.bluetooth.devices["Keyboard"].label, "AB");
     }
 
     #[test]

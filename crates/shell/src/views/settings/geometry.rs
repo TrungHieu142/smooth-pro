@@ -109,32 +109,19 @@ pub(super) fn rows(l: &mut List) {
     }
     let active = format!("{}  ·  {} px", tr("Effective height"), bar.height());
     l.adjust(tr("Bar height"), &active, g.height.into(), Control::Height, " px");
-    if !bar.like_windows() {
-        l.adjust(tr("Edge margin"), "", g.margin.into(), Control::Margin, " px");
-    }
     l.adjust(tr("App padding"), "", g.padding.into(), Control::Padding, " px");
     l.adjust(tr("Icon spacing"), "", g.icon_gap.into(), Control::IconGap, " px");
     l.adjust(tr("Start size"), "", g.start_size.into(), Control::StartSize, " px");
-    l.adjust(tr("Horizontal offset"), tr("Stops at the tray or screen edge"), g.offset.into(), Control::Shift, " px");
     l.adjust(tr("Maximum width"), tr("Keeps room for Start and system buttons"), g.width.into(), Control::Width, "%");
     if g.shape == BarShape::Islands {
         l.toggle(tr("Second row for widgets"), tr("Move widgets to a second row when space runs out"), g.wrap_widgets, |c| c.bar.geometry.wrap_widgets ^= true);
-        let vertical = |v| Rc::new(move |c: &mut Config| c.bar.geometry.vertical = v) as Change;
-        l.pick(
-            tr("Vertical alignment"),
-            "",
-            &[
-                (tr("Top"), g.vertical == Vertical::Top, vertical(Vertical::Top)),
-                (tr("Center"), g.vertical == Vertical::Center, vertical(Vertical::Center)),
-                (tr("Bottom"), g.vertical == Vertical::Bottom, vertical(Vertical::Bottom)),
-            ],
-        );
     }
     if g.shape == BarShape::Islands {
         heights(l);
     }
-    l.section(tr("Anchor"));
-    for i in [Island::Pill, Island::Apps, Island::Tray, Island::Status] {
+    l.section(tr("Tile positions"));
+    l.note(tr("Choose where each tile sits within the taskbar row. Home has its own control above."));
+    for i in [Island::Apps, Island::Tray, Island::Status] {
         if !l.ui.st.cfg.tray.align_right || !i.system() {
             widget::anchor(l, i);
         }

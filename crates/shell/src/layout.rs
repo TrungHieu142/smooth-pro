@@ -348,8 +348,20 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             _ if p.kind == Island::Pill => bar::pill_height(st, ctx.monitor),
             _ => rest,
         };
-        // Panels grow away from the edge.
-        (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
+        // A taller Toast stays centred on the normal row, but on the screen where the bar touches its edge.
+        // Explicitly opened panels keep growing away from the screen edge so they remain visible.
+        let y = if grown.is_some_and(|(i, _)| i == p.kind) {
+            if bottom {
+                line + rest / 2.0 - h
+            } else {
+                line - rest / 2.0
+            }
+        } else if bottom {
+            (line - h / 2.0).min(ctx.h - h)
+        } else {
+            (line - h / 2.0).max(0.0)
+        };
+        (p.kind, rect(p.x, y, p.w, h))
     };
     let members = |p: Placed<Island>| match units.iter().find(|u| u.len() > 1 && u.iter().any(|i| i.kind == p.kind)) {
         None => vec![p],
@@ -670,6 +682,34 @@ mod tests {
                 let icons = st.tray_icons(width);
                 assert_eq!(icons.visible.len() + icons.overflow.len(), st.tray.len());
             }
+        }
+    }
+
+    #[test]
+    fn toast_is_centred_on_the_normal_bar_row_at_both_edges() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.toast = Some(crate::state::Toast {
+            note: smooth_platform::notify::Note { id: 1, app: "Mail".into(), aumid: String::new(), title: "Mail".into(), body: "A message".into(), at: st.now, face: None, link: None },
+            until: std::time::Instant::now() + std::time::Duration::from_secs(10),
+            to: crate::state::To::Sender,
+        });
+        let home = st.cfg.bar.home_height();
+        let height = bar::pill_height(&st, ctx.monitor);
+        let side = st.margin(ctx.monitor);
+        for edge in [Edge::Top, Edge::Bottom] {
+            st.cfg.bar.edge = edge;
+            let pill = islands(&st, &sh, &mut ctx, None).into_iter().find(|(i, _)| *i == Island::Pill).unwrap().1;
+            let centre = pill.y + pill.h / 2.0;
+            let expected = if edge == Edge::Top { side + home / 2.0 } else { ctx.h - side - home / 2.0 };
+            assert!((pill.h - height).abs() < 0.01);
+            assert!((centre - expected).abs() < 0.01, "{edge:?}: {pill:?} around {expected}");
+            // Where the bar touches the edge of the screen all of it stays on the screen.
+            let mut flush = screen(1920.0, 1080.0).1;
+            (flush.toast, flush.cfg.bar.edge, flush.cfg.bar.geometry.margin) = (st.toast.clone(), edge, 0);
+            flush.cfg.bar.geometry.height = 32;
+            let pill = islands(&flush, &sh, &mut ctx, None).into_iter().find(|(i, _)| *i == Island::Pill).unwrap().1;
+            assert!(pill.y >= 0.0 && pill.bottom() <= ctx.h, "{edge:?}: {pill:?}");
         }
     }
 

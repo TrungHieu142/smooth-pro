@@ -5,7 +5,7 @@ use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
-use smooth_core::config::{ClickAction, Island};
+use smooth_core::config::{BluetoothIcon, ClickAction, Island};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -324,6 +324,9 @@ impl App {
             Act::Bluetooth(on) => {
                 self.st.net.bluetooth = Some(on);
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));
+                if on && (self.st.cfg.tray.bluetooth || self.st.cfg.bar.shows(Island::Bluetooth)) {
+                    let _ = self.to.net.send(net::Cmd::Devices);
+                }
                 self.dirty |= topic::NET;
             }
             Act::Connect(ssid, ask) => {
@@ -737,7 +740,8 @@ impl App {
             | Field::FolderName
             | Field::GamePaths
             | Field::Font
-            | Field::Github => self.set_field(None),
+            | Field::Github
+            | Field::BluetoothName(_) => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -808,6 +812,27 @@ impl App {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
                 self.set(|c| c.feeds.github = name)
+            }
+            Field::BluetoothName(key) => {
+                let Some(name) = self.st.net.devices.iter().find(|d| bluetooth_key(&d.name) == key).map(|d| d.name.clone()) else {
+                    self.st.drafts.remove(&f);
+                    return;
+                };
+                let label = t.chars().filter(|c| !c.is_control()).take(40).collect::<String>();
+                self.set(|c| {
+                    if label.is_empty() {
+                        let remove = c.bluetooth.devices.get_mut(&name).is_some_and(|v| {
+                            v.label.clear();
+                            v.icon == BluetoothIcon::Auto
+                        });
+                        if remove {
+                            c.bluetooth.devices.remove(&name);
+                        }
+                    } else {
+                        c.bluetooth.devices.entry(name).or_default().label = label;
+                    }
+                });
+                self.st.drafts.remove(&f);
             }
             _ => {}
         }

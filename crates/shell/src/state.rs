@@ -165,8 +165,19 @@ pub enum Field {
     DisplayColor(isize),
     Font,
     Filter,
+    BluetoothName(u64),
     /// The search in what was copied.
     Clips,
+}
+
+/// A stable, local key for a Bluetooth device name while a settings field is open.
+pub(crate) fn bluetooth_key(name: &str) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in name.to_lowercase().as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -832,6 +843,7 @@ impl State {
             Island::Media => !self.cfg.context.presentation && self.track.as_ref().is_some_and(|t| t.playing || prefs.keep_paused),
             Island::Timer => self.timer.is_some() || prefs.keep_timer,
             Island::Disk => !prefs.hide_absent || self.disk().is_some(),
+            Island::Bluetooth => self.net.devices.iter().any(|d| d.connected && d.battery.is_some()),
             Island::Ai => !prefs.hide_ai || crate::views::bar::on_bar(self).next().is_some(),
             Island::Network if prefs.quiet_kb > 0 => self.traffic.len() < 3 || self.traffic.iter().rev().take(3).any(|(a, b)| a + b >= prefs.quiet_kb as f32 * 1024.0),
             _ => true,

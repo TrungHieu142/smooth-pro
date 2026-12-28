@@ -1040,7 +1040,17 @@ impl App {
         self.st.ime.clear();
         self.st.field = f;
         if let Some(f) = f {
-            if let Field::DisplayColor(id) = f {
+            if let Field::BluetoothName(key) = f {
+                let value = self
+                    .st
+                    .net
+                    .devices
+                    .iter()
+                    .find(|d| bluetooth_key(&d.name) == key)
+                    .map(|d| self.st.cfg.bluetooth.devices.get(&d.name).filter(|v| !v.label.is_empty()).map_or_else(|| d.name.clone(), |v| v.label.clone()))
+                    .unwrap_or_default();
+                self.st.drafts.insert(f, smooth_core::edit::TextBox::new(&value));
+            } else if let Field::DisplayColor(id) = f {
                 let color = self.st.display(id).and_then(|d| d.finish.color.as_deref()).unwrap_or_default();
                 self.st.drafts.insert(f, smooth_core::edit::TextBox::new(color));
             } else {

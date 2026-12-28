@@ -54,6 +54,7 @@ pub(super) fn order(l: &mut List) {
             Network => tr("Network"),
             Volume => tr("Volume"),
             Battery => tr("Battery"),
+            Bluetooth => tr("Bluetooth batteries"),
             Clock => tr("Date and time"),
             Bell => tr("Notification bell"),
             Desktop => tr("Show desktop"),

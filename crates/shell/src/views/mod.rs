@@ -89,6 +89,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS | EDIT | STATS | LIMITS | TIMER | MEDIA,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | LIMITS | CLOCK,
+        What::Island(I::Bluetooth) | What::Widget(I::Bluetooth) => NET | CLOCK,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | LIMITS | CLOCK | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Media) | What::Widget(I::Media) => MEDIA | ICONS | VIEW,
@@ -111,7 +112,7 @@ pub fn topics(w: &What) -> u32 {
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
         What::Settings(Page::Widgets) => VIEW | EDIT | ICONS | STATS | LIMITS,
-        What::Settings(Page::SystemTray) => VIEW | EDIT | ICONS | TRAY | CLOCK | SECONDS,
+        What::Settings(Page::SystemTray) => VIEW | EDIT | ICONS | TRAY | CLOCK | SECONDS | NET,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
     }
 }

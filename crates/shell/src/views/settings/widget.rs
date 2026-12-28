@@ -2,7 +2,8 @@
 use super::*;
 use smooth_core::appearance::Scope;
 
-pub(super) const TILES: &[Island] = &[Island::Network, Island::Disk, Island::Cpu, Island::Memory, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Media, Island::Timer];
+pub(super) const TILES: &[Island] =
+    &[Island::Network, Island::Disk, Island::Cpu, Island::Memory, Island::Bluetooth, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Media, Island::Timer];
 
 pub(super) fn rows(l: &mut List) {
     let st = l.ui.st;
@@ -26,6 +27,7 @@ pub(super) fn rows(l: &mut List) {
             waves(l);
         }
         Island::Timer => l.toggle(tr("Keep timer when idle"), "", w.keep_timer, |c| c.bar.widgets.keep_timer ^= true),
+        Island::Bluetooth => l.note(tr("Shows connected mouse and headset battery levels when Windows reports them.")),
         Island::Ai => {
             l.button(tr("AI limits"), tr("Accounts, numbers and colours"), tr("Configure"), Act::Open(What::Settings(Page::Ai)));
             if st.cfg.ai.detail != Detail::Rings {
