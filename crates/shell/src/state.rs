@@ -295,6 +295,8 @@ pub enum Act {
     ColorPicker,
     Quit,
     RestartExplorer,
+    /// End this program and start it again.
+    RestartSmooth,
 }
 
 #[derive(Clone, Debug, PartialEq)]

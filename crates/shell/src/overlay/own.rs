@@ -33,6 +33,11 @@ impl Overlay {
         }
         other
     }
+    /// Give the windows the place they were made for. Returns whether they had another one.
+    pub fn put_back(&self) -> bool {
+        let at = (self.m.x, self.m.y, self.m.w, self.m.h);
+        [self.show, self.input].into_iter().fold(false, |any, h| win::put_back(h, at) | any)
+    }
     /// The settings fill their window. Menus and tips lie above them.
     pub(super) fn refresh_desk(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
         let sh = self.gfx.shared.clone();

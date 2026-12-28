@@ -1,5 +1,7 @@
 //! A second, tiny process that waits for the first one to end. However that happens, the
 //! Windows taskbar comes back.
+mod own;
+pub use own::*;
 use smooth_platform::{taskbar, util};
 use std::os::windows::process::CommandExt;
 use std::process::Command;

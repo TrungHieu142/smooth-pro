@@ -86,6 +86,26 @@ pub fn settings(title: &str, w: f32, h: f32) -> Result<isize> {
     }
 }
 
+/// Move a window to `left, top, width, height` if it is anywhere else. Returns whether it was.
+pub fn put_back(h: isize, (x, y, w, t): (i32, i32, i32, i32)) -> bool {
+    unsafe {
+        let mut r = RECT::default();
+        let astray = GetWindowRect(hwnd(h), &mut r).is_ok() && (r.left, r.top, r.right - r.left, r.bottom - r.top) != (x, y, w, t);
+        if astray {
+            let _ = SetWindowPos(hwnd(h), None, x, y, w, t, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        astray
+    }
+}
+
+/// Windows has given one of the windows over the whole screen another size or place. Where the screens have changed as
+/// well this comes to the same, and where they have not nobody else would say so.
+pub(super) fn moved(h: HWND) {
+    if unsafe { GetWindowLongW(h, GWL_STYLE) } as u32 & WS_POPUP.0 != 0 {
+        push(Ev::Display);
+    }
+}
+
 /// Where the inside of a window is, in pixels, and its scale.
 pub fn inside(h: isize) -> (i32, i32, i32, i32, f32) {
     unsafe {

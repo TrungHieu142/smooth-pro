@@ -172,6 +172,28 @@ impl App {
         (!self.run.hands_off).then(|| win::icon(self.host, on))
     }
     /// Smooth itself has a new version. That is only told, once: its changes do not fit in here by themselves.
+    /// The screen goes on or off, or is locked. Windows may do things to windows then without a word about the screens.
+    pub(super) fn lit(&mut self, on: bool) {
+        if on && !self.visible {
+            self.woken = true;
+            self.after(Tick::Display, 800);
+        }
+    }
+    /// The screens are what they were. See to it that the bar still covers them, and paint it anew after a pause.
+    pub(super) fn put_back(&mut self) {
+        let astray = self.screens.iter().filter(|s| !s.is_desk()).fold(false, |any, s| s.put_back() | any);
+        if std::mem::take(&mut self.woken) || astray {
+            self.restyle();
+            self.reserve();
+        }
+    }
+    /// End and come back. The next copy is started first, so that it can also end this one if it does not get there itself.
+    pub fn restart(&mut self) {
+        match crate::guard::next(self.run.trial) {
+            Ok(()) => self.quit(),
+            Err(e) => self.say(tr("That did not work"), &e.to_string()),
+        }
+    }
     /// After an update: what the release has changed too and is still ours.
     pub(super) fn say_kept(&mut self) {
         let Some((file, n)) = crate::update::kept() else { return };

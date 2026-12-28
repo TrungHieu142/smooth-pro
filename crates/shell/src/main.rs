@@ -71,6 +71,10 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        guard::RESTART => {
+            guard::take_over(arg(1).parse().unwrap_or(0));
+            run(arg(2) == "--try", false);
+        }
         "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
         taskbar::PLACE => taskbar::place(&args[1..]),

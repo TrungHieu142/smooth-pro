@@ -211,6 +211,8 @@ pub struct App {
     pub game: bool,
     game_candidate: Option<(bool, Instant)>,
     visible: bool,
+    /// The screen was off or the computer asleep, and the bar has not been looked after since.
+    woken: bool,
     /// To how many bands.
     listening: usize,
     used: (String, i64),
@@ -329,6 +331,7 @@ impl App {
             game: false,
             game_candidate: None,
             visible: true,
+            woken: false,
             listening: 0,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
@@ -821,6 +824,7 @@ impl App {
             }
             Ev::Display => self.after(Tick::Display, 400),
             Ev::Resumed => {
+                self.woken = true;
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
                 for t in [Tick::Weather, Tick::Calendars, Tick::Github] {
@@ -830,6 +834,7 @@ impl App {
             }
             Ev::Visible(on) => {
                 self.screen_time();
+                self.lit(on);
                 self.visible = on;
                 self.dirty |= topic::CLOCK;
             }
@@ -1364,6 +1369,7 @@ impl App {
             if self.gfx.recover() {
                 self.restyle();
             }
+            self.put_back();
             return;
         }
         self.cancel_design();

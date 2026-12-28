@@ -78,3 +78,5 @@ The new version has changed them too. Click to see the list = Nowa wersja też j
 What stays yours in this version = Co zostaje twoje w tej wersji
 {} places the new version has changed too = Miejsca zmienione także w nowej wersji: {}
 See the list = Zobacz listę
+Restart Smooth Pro = Uruchom ponownie Smooth Pro
+When the bar or its panels are slow or stuck. Your settings stay = Gdy pasek lub panele działają wolno albo się zawieszą. Ustawienia zostają

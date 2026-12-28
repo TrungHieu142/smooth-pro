@@ -445,6 +445,7 @@ fn rows(l: &mut List, p: Page) {
             l.section("Windows");
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
+            l.button(tr("Restart Smooth Pro"), tr("When the bar or its panels are slow or stuck. Your settings stay"), tr("Restart"), Act::RestartSmooth);
             l.button(tr("Restart Explorer"), tr("When the taskbar or folders are stuck. Closes open folder windows"), tr("Restart"), Act::RestartExplorer);
             l.section(tr("Game mode"));
             l.toggle(tr("Step aside for games"), tr("Hides everything and lets go of the keyboard while a game is full screen"), cfg.games.step_aside, |c| c.games.step_aside ^= true);

@@ -80,3 +80,5 @@ The new version has changed them too. Click to see the list = Bản mới cũng 
 What stays yours in this version = Chỗ giữ theo bản của bạn
 {} places the new version has changed too = {} chỗ mà bản mới cũng có sửa
 See the list = Xem danh sách
+Restart Smooth Pro = Khởi động lại Smooth Pro
+When the bar or its panels are slow or stuck. Your settings stay = Dùng khi thanh hoặc các bảng bị lag, treo. Cài đặt vẫn giữ nguyên

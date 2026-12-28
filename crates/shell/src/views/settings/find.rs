@@ -89,6 +89,7 @@ fn results(query: &str) -> Vec<(Page, &'static str, Option<Island>)> {
         (General, "Step aside for games", "trò chơi game fullscreen"),
         (Bar, "App group position", "vị trí khối app ở giữa cố định căn giữa center middle position"),
         (Bar, "Make room for apps", "thu hẹp nhường chỗ nhiều app khối narrow shrink"),
+        (General, "Restart Smooth Pro", "khởi động lại smooth lag treo đơ giật restart reload stuck slow"),
         (General, "Restart Explorer", "reset file explorer lag treo đơ stuck frozen"),
     ] {
         add(p, name, keywords, None);
