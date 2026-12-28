@@ -955,7 +955,7 @@ pub fn shot_place(st: &State) -> Option<Rect> {
 
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
-    if st.cfg.bar.home_tile.mode == HomeMode::Icon && !matches!(st.pill(), Pill::Shot | Pill::Toast | Pill::Volume | Pill::Code) {
+    if st.cfg.bar.home_tile.mode == HomeMode::Icon && !matches!(st.pill(), Pill::Shot | Pill::Toast | Pill::Volume | Pill::Code | Pill::Media) {
         f.add(st.cfg.bar.home_height(), |ui, r| {
             ui.p.icon(g::HOME, r, 19.0, c.text);
             if st.pill() != Pill::Idle {

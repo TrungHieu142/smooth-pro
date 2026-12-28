@@ -274,3 +274,27 @@ fn a_toast_stays_on_the_screen_where_the_bar_touches_its_edge() {
         assert!(pill.y >= 0.0 && pill.bottom() <= ctx.h, "{edge:?}: {pill:?}");
     }
 }
+#[test]
+fn music_takes_the_place_of_the_home_icon() {
+    let sh = shared();
+    let (ctx, mut st) = screen(1536.0, 864.0);
+    st.cfg.bar.home_tile.mode = smooth_core::config::HomeMode::Icon;
+    let width = |st: &State| crate::views::bar::size(st, &sh, ctx, Island::Pill).0;
+    let icon = st.cfg.bar.home_height();
+    assert_eq!(width(&st), icon);
+    let song = |playing| {
+        let (app, title, artist) = ("Player".into(), "A song".into(), "Somebody".into());
+        smooth_platform::media::Track { app, title, artist, cover: None, playing, position: 0.0, duration: 60.0, at: std::time::Instant::now(), can_next: true, can_prev: true, can_seek: true, sources: 1 }
+    };
+    st.track = Some(song(true));
+    assert!(width(&st) > icon * 2.0);
+    // A paused song stays or goes as the settings say.
+    st.track = Some(song(false));
+    st.cfg.bar.home_tile.paused = true;
+    assert!(width(&st) > icon * 2.0);
+    st.cfg.bar.home_tile.paused = false;
+    assert_eq!(width(&st), icon);
+    st.track = None;
+    st.cfg.bar.home_tile.paused = true;
+    assert_eq!(width(&st), icon);
+}
