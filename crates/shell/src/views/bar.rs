@@ -682,6 +682,7 @@ fn bluetooth(f: &mut Flow, st: &State) {
         }
         f.icon(bluetooth_glyph_for(st, &device.name), 15.0, if low { c.bad } else { c.dim });
         f.gap(3.0);
+        super::battery::sign(f, device);
         let level = format!("{}%", device.battery.unwrap_or_default());
         f.sized(&level, "100%", 12.5, 600, if low { c.bad } else { c.text });
     }

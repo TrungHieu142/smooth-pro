@@ -32,6 +32,19 @@ impl Painter<'_> {
             unsafe { self.dc.FillGeometry(&g, &b, None) }
         }
     }
+    /// A solid bolt with its middle at `x`, `y`. The glyph of the font is an outline, which is lost at the size of a sign.
+    pub fn bolt(&self, x: f32, y: f32, size: f32, col: Color) {
+        const AT: [(f32, f32); 7] = [(0.58, 0.0), (0.08, 0.56), (0.44, 0.56), (0.22, 1.0), (0.96, 0.4), (0.58, 0.4), (0.82, 0.0)];
+        let at = |i: usize| v2(x + (AT[i].0 - 0.52) * size, y + (AT[i].1 - 0.5) * size);
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(at(0), D2D1_FIGURE_BEGIN_FILLED);
+            (1..AT.len()).for_each(|i| s.AddLine(at(i)));
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
     pub fn dashes(&self, a: (f32, f32), b: (f32, f32), width: f32, col: Color) {
         const DASH: f32 = 3.5;
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);

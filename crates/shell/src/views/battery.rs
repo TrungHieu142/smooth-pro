@@ -36,7 +36,7 @@ fn level_color(c: &Palette, level: u8) -> Color {
 pub(super) fn detail(st: &State) -> String {
     let one = |(d, v): &(&Bluetooth, u8)| {
         let name = bluetooth_label(st, &d.name);
-        let on = if d.power.live && d.power.charging { format!(", {}", tr("Charging").to_lowercase()) } else { String::new() };
+        let on = if charging(d) { format!(", {}", tr("Charging").to_lowercase()) } else { String::new() };
         let Some(p) = d.pods else { return format!("{name} {v}%{on}") };
         let parts = [(tr("Left"), p.left), (tr("Right"), p.right), (tr("Case"), p.case)];
         let parts: Vec<_> = parts.iter().filter_map(|(part, v)| Some(format!("{} {}%", part.to_lowercase(), (*v)?))).collect();
@@ -44,12 +44,36 @@ pub(super) fn detail(st: &State) -> String {
     };
     known(st).iter().map(one).collect::<Vec<_>>().join("  ·  ")
 }
-fn ring(ui: &Ui, r: Rect, glyph: char, level: u8) {
-    let color = level_color(&ui.c, level);
-    ui.p.ring(r.cx(), r.cy(), 10.5, 2.4, level as f32 / 100.0, color, ui.c.track);
-    ui.p.icon(glyph, r, 11.0, if level <= 15 { color } else { ui.c.text });
+pub(super) fn charging(d: &Bluetooth) -> bool {
+    d.power.live && d.power.charging
+}
+/// Green while it fills, blue once it is full.
+fn charge_color(c: &Palette, level: u8) -> Color {
+    if level >= 100 { c.accent } else { c.good }
+}
+fn ring(ui: &Ui, r: Rect, glyph: char, level: u8, charging: bool) {
+    /// How much of the ring makes way for the bolt, as in BatteryHub.
+    const OPEN: f32 = 0.2;
+    let color = if charging { charge_color(&ui.c, level) } else { level_color(&ui.c, level) };
+    if charging {
+        let (from, long) = (OPEN / 2.0, 1.0 - OPEN);
+        ui.p.arc(r.cx(), r.cy(), 10.5, 2.4, from, from + long, ui.c.track);
+        ui.p.arc(r.cx(), r.cy(), 10.5, 2.4, from, from + long * level as f32 / 100.0, color);
+        ui.p.bolt(r.cx(), r.cy() - 11.0, 8.5, color);
+    } else {
+        ui.p.ring(r.cx(), r.cy(), 10.5, 2.4, level as f32 / 100.0, color, ui.c.track);
+    }
+    ui.p.icon(glyph, r, 11.0, if level <= 15 && !charging { color } else { ui.c.text });
 }
 
+/// The sign beside a number.
+pub(super) fn sign(f: &mut Flow, d: &Bluetooth) {
+    if charging(d) {
+        let color = charge_color(&f.c, d.level().unwrap_or(0));
+        f.add(9.0, |ui, r| ui.p.bolt(r.cx(), r.cy(), 11.0, color));
+        f.gap(2.0);
+    }
+}
 /// The tile on the bar.
 pub(super) fn tile(f: &mut Flow, st: &State) {
     let c = f.c;
@@ -58,7 +82,7 @@ pub(super) fn tile(f: &mut Flow, st: &State) {
             f.gap(GAP);
         }
         let glyph = bluetooth_glyph_for(st, &d.name);
-        f.add(RING, |ui, r| ring(ui, r, glyph, level));
+        f.add(RING, |ui, r| ring(ui, r, glyph, level, charging(d)));
         if !wordless(st) {
             f.gap(4.0);
             f.sized(&format!("{level}%"), "100%", 12.5, 600, if level <= 15 { c.bad } else { c.text });
@@ -76,7 +100,7 @@ pub(super) fn button(ui: &Ui, mut r: Rect) {
     let number = ui.p.measure("100%", 12.0, 500).ceil();
     r.cut_left(5.0);
     for (d, level) in known(st) {
-        ring(ui, r.cut_left(RING), bluetooth_glyph_for(st, &d.name), level);
+        ring(ui, r.cut_left(RING), bluetooth_glyph_for(st, &d.name), level, charging(d));
         if !wordless(st) {
             r.cut_left(4.0);
             ui.text(&format!("{level}%"), r.cut_left(number), 12.0, 500, if level <= 15 { ui.c.bad } else { ui.c.dim });

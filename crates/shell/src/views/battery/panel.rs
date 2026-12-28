@@ -80,7 +80,7 @@ impl<'a> Facts<'a> {
         let d = st.net.devices.iter().find(|d| d.name == name);
         let points = st.levels.points(name);
         let level = d.and_then(|d| d.level()).or(points.last().map(|p| p.level)).unwrap_or(0);
-        let (live, charging) = d.map_or((false, false), |d| (d.level().is_some() && d.power.live, d.power.live && d.power.charging));
+        let (live, charging) = d.map_or((false, false), |d| (d.level().is_some() && d.power.live, super::charging(d)));
         Facts { d, level, rates: Rates::of(&points), points, live, charging }
     }
     /// The state, and below it how long, or when that was.
@@ -133,8 +133,9 @@ pub fn panel(ui: &mut Ui, mut a: Rect) {
     let color = if !f.live { c.dim } else { level_color(&c, f.level) };
     let mut r = a.cut_top(44.0);
     if f.charging {
-        ui.p.icon(g::BOLT, r.cut_left(22.0), 18.0, color);
-        r.cut_left(4.0);
+        let b = r.cut_left(17.0);
+        ui.p.bolt(b.cx(), b.cy(), 20.0, charge_color(&c, f.level));
+        r.cut_left(6.0);
     }
     let big = format!("{}%", f.level);
     ui.text(&big, r.cut_left(ui.p.measure(&big, 32.0, 600).ceil() + 14.0), 32.0, 600, color);
