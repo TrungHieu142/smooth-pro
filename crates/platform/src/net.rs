@@ -374,7 +374,11 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             }
             net.scanning = pending.is_some();
             if devices {
-                net.devices = if net.bluetooth == Some(true) { paired() } else { vec![] };
+                net.devices = crate::receiver::devices();
+                if net.bluetooth == Some(true) {
+                    net.devices.extend(paired());
+                    net.devices.sort_by_key(|d| !d.connected);
+                }
             }
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());
