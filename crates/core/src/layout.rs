@@ -174,7 +174,6 @@ pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, w
     out
 }
 
-
 /// How many apps fit. With overflow one slot goes to the "more" button.
 pub fn fit_apps(count: usize, slot: f32, pad: f32, room: f32) -> usize {
     let slots = ((room - pad) / slot).floor().max(1.0) as usize;

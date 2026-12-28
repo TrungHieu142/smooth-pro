@@ -77,7 +77,6 @@ pub fn set_autostart(on: bool) -> Done {
     }
 }
 
-
 fn folder(var: &str, rest: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)
 }

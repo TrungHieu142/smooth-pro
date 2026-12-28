@@ -258,3 +258,19 @@ fn tiles_of_different_heights_stay_on_the_screen() {
         }
     }
 }
+
+#[test]
+fn a_toast_stays_on_the_screen_where_the_bar_touches_its_edge() {
+    let sh = shared();
+    for edge in [Edge::Top, Edge::Bottom] {
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.toast = Some(crate::state::Toast {
+            note: smooth_platform::notify::Note { id: 1, app: "Mail".into(), aumid: String::new(), title: "Mail".into(), body: "A message".into(), at: st.now, face: None, link: None },
+            until: std::time::Instant::now() + std::time::Duration::from_secs(10),
+            to: crate::state::To::Sender,
+        });
+        (st.cfg.bar.edge, st.cfg.bar.geometry.margin, st.cfg.bar.geometry.height) = (edge, 0, 32);
+        let pill = islands(&st, &sh, &mut ctx, None).into_iter().find(|(i, _)| *i == Island::Pill).unwrap().1;
+        assert!(pill.y >= 0.0 && pill.bottom() <= ctx.h, "{edge:?}: {pill:?}");
+    }
+}

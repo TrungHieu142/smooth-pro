@@ -329,7 +329,6 @@ pub struct Geometry {
     pub heights: BTreeMap<Island, u8>,
 }
 
-
 impl Default for Geometry {
     fn default() -> Self {
         Self {
@@ -661,7 +660,6 @@ impl Bar {
         }
     }
 
-
     /// The same order is used by the bar, the drag preview and Settings.
     pub fn arranged(&self, pin_tray: bool) -> Vec<Island> {
         let mut order: Vec<_> = self.order.iter().copied().filter(|i| !self.hidden_widgets.contains(i)).collect();
@@ -674,45 +672,44 @@ impl Bar {
                 order.insert(at.min(order.len()), Memory);
             }
         }
-        if !pin_tray && !order.contains(&Island::Tray) {
-            let at = order.iter().position(|i| *i == Island::Status).unwrap_or(0);
-            order.insert(at, Island::Tray);
-        }
         self.gather(&mut order);
         if pin_tray {
             order.retain(|i| !i.system());
             order.extend([Island::Tray, Island::Status]);
+        } else if !order.contains(&Island::Tray) {
+            let at = order.iter().position(|i| *i == Island::Status).unwrap_or(0);
+            order.insert(at, Island::Tray);
+            self.gather(&mut order);
         }
         order
     }
 
-    /// Move by identity, even if a smaller monitor has omitted some widgets. A group moves as a whole
-    /// and nothing ends up inside another one; within a group its tiles change places.
+    /// Move by identity, even if a smaller monitor has omitted some widgets.
     pub fn move_to(&mut self, item: Island, target: Island) {
         if item == target || self.locked(item) {
             return;
         }
-        self.gather_all();
-        if self.same_group(item, target) {
-            return self.shift(item, target);
+        if !self.geometry.groups.is_empty() {
+            return self.move_groups(item, target);
         }
+        self.ensure_tray();
         let index = |i| self.order.iter().position(|o| *o == i);
         let (Some(from), Some(to)) = (index(item), index(target)) else { return };
-        let of = |i| self.order.iter().copied().filter(|&o| o == i || self.same_group(i, o)).collect::<Vec<_>>();
-        let (mut moving, there) = (of(item), of(target));
-        let target = if from < to { there[there.len() - 1] } else { there[0] };
-        if from < to {
-            // The last one goes first, so that those behind it stay in order.
-            moving.reverse();
-            for (n, &i) in moving.iter().enumerate() {
-                self.shift(i, if n == 0 { target } else { self.before(moving[n - 1]) });
+        // A locked tile stays in its slot. Moving across it swaps the nearest
+        // movable slots, in either direction, including moves via the keyboard.
+        let slots: Vec<_> = self.order.iter().enumerate().filter_map(|(n, &i)| (!self.locked(i)).then_some(n)).collect();
+        let Some(start) = slots.iter().position(|&n| n == from) else { return };
+        let end = if from < to { slots.iter().position(|&n| n >= to) } else { slots.iter().rposition(|&n| n <= to) };
+        let Some(end) = end else { return };
+        if start < end {
+            for i in start..end {
+                self.order.swap(slots[i], slots[i + 1]);
             }
         } else {
-            for (n, &i) in moving.iter().enumerate() {
-                self.shift(i, if n == 0 { target } else { self.after(moving[n - 1]) });
+            for i in (end..start).rev() {
+                self.order.swap(slots[i], slots[i + 1]);
             }
         }
-        self.gather_all();
     }
 
     /// Restore relative positions without changing which widgets the user enabled.

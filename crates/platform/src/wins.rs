@@ -598,7 +598,6 @@ mod tests {
     mod own;
     use super::*;
 
-
     #[test]
     fn a_program_windows_never_saw_as_a_game_is_not_listed() {
         assert!(!listed_game(""));

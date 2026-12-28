@@ -6,7 +6,7 @@ use smooth_core::i18n::{long_date, tr};
 use std::rc::Rc;
 
 fn calendar_height(st: &State) -> f32 {
-    112.0 + home::weeks(st, st.calendar_month) as f32 * home::week_height(st, true) + home::FOOT + home::agenda_height(st)
+    112.0 + home::month_rows(st, st.calendar_month) as f32 * home::week_height(st, true) + home::FOOT + home::agenda_height(st)
 }
 
 fn total(st: &State) -> f32 {
@@ -33,7 +33,7 @@ pub fn draw(ui: &mut Ui) {
 pub fn body(ui: &mut Ui) {
     let st = ui.st;
     let mut a = ui.p.area();
-    home::calendar(ui, a.cut_top(calendar_height(st)), st.calendar_month, true);
+    home::days_and_months(ui, a.cut_top(calendar_height(st)), st.calendar_month, true);
     a.cut_top(10.0);
     let mut title = a.cut_top(40.0);
     let b = title.cut_right(32.0).center(30.0, 30.0);

@@ -297,7 +297,6 @@ impl Overlay {
         self.fill(st, motion)
     }
 
-
     /// Keep maximised windows off the bar.
     pub fn reserve(&mut self, st: &State, on: bool) {
         if !on {
@@ -363,7 +362,6 @@ impl Overlay {
         }
         Ok(())
     }
-
 
     /// Bring everything on this screen in line with the state.
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {

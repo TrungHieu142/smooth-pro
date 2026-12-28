@@ -6,7 +6,6 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
 use smooth_core::date::{clock, countdown, minutes};
-use smooth_core::lunar::{feast, Lunar};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
@@ -24,13 +23,13 @@ fn tab(st: &State) -> Option<Tab> {
     let t = tabs(st);
     t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
 }
-/// Always as many as the longest month needs, so that the panel stays as high as it is.
 pub(super) fn weeks(st: &State, full: bool) -> usize {
-    if full || st.dates != Dates::Days {
-        6
-    } else {
-        1
+    if !full {
+        return 1;
     }
+    let first = smooth_core::date::Date::new(st.day.y, st.day.m, 1);
+    let start = first.week_start(st.cfg.general.week_starts_monday);
+    ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
 pub(super) fn agenda_height(st: &State) -> f32 {
     let n = st.agenda(st.day).len();
@@ -42,7 +41,21 @@ pub(super) fn agenda_height(st: &State) -> f32 {
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let y = fixed_height(st) + list_height(st, ctx).map_or(0.0, |h| h + TABS);
+    let h = &st.cfg.home;
+    let mut y = PAD + 50.0 + 12.0;
+    if h.media && !st.cfg.context.presentation && st.track.is_some() {
+        y += 116.0 + 10.0;
+    }
+    if h.timer {
+        y += 52.0 + 10.0;
+    }
+    if tab(st).is_some() {
+        y += 36.0 + 10.0 + LIST + 10.0;
+    }
+    if h.calendar {
+        y += 34.0 + 22.0 + weeks(st, st.month) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+    }
+    let y = height(st, ctx, y);
     (W, y.min(ctx.h - 24.0))
 }
 
@@ -114,7 +127,7 @@ pub fn draw(ui: &mut Ui) {
         }
     }
     if h.calendar {
-        calendar(ui, a, st.month, false);
+        days_and_months(ui, a, st.month, false);
     }
 }
 
@@ -334,45 +347,54 @@ pub(super) fn notifications(ui: &mut Ui, mut a: Rect) {
     ui.button(a.cut_top(34.0).center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
 }
 
-pub(super) fn calendar(ui: &mut Ui, mut a: Rect, full: bool, roomy: bool) {
+#[allow(dead_code)]
+pub(super) fn calendar(ui: &mut Ui, mut a: Rect, full: bool) {
     let (st, c) = (ui.st, ui.c);
+    let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
     let mut head = a.cut_top(34.0);
-    let view = st.dates;
-    let full = full || view != Dates::Days;
-    let decade = st.day.y.div_euclid(10) * 10;
-    let step = |n: i32| {
-        Act::Day(match view {
-            Dates::Days if !full => st.day.add(n as i64 * 7),
-            Dates::Days => st.day.add_months(n),
-            Dates::Months => st.day.add_months(n * 12),
-            Dates::Years => st.day.add_months(n * 120),
-        })
-    };
+    let step = |n: i64| Act::Day(if full { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), step(-1));
-    if st.day != today || view != Dates::Days {
-        let w = (ui.p.measure(tr("Today"), 13.0, 600) + 32.0).max(68.0);
-        ui.button(head.cut_right(w).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Dates(today, Dates::Days));
+    if st.day != today {
+        ui.button(head.cut_right(68.0).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Day(today));
     }
-    let (title, further) = match view {
-        Dates::Days => (format!("{} {}", month(st.day.m), st.day.y), Some((tr("Choose a month"), Dates::Months))),
-        Dates::Months => (st.day.y.to_string(), Some((tr("Choose a year"), Dates::Years))),
-        Dates::Years => (format!("{decade} – {}", decade + 9), None),
-    };
-    let t = head.cut_left(ui.p.measure(&title, 14.0, 600) + 14.0);
-    if let Some((label, next)) = further {
-        let s = ui.spot(t.inset(-4.0, 3.0), label, 9.0, Act::Dates(st.day, next));
-        s.detail = title.clone();
-        s.tip = Some(label.into());
-    }
-    ui.text(&title, rect(t.x + 4.0, t.y, t.w, t.h), 14.0, 600, c.text);
+    let title = format!("{} {}", month(st.day.m), st.day.y);
+    let w = ui.p.measure(&title, 14.0, 600) + 34.0;
+    let mut t = head.cut_left(w);
+    ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(full);
+    ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
+    ui.text(&title, t, 14.0, 600, c.text);
 
-    if view == Dates::Days {
-        days(ui, &mut a, full, roomy);
-    } else {
-        let height = 22.0 + weeks(st, full) as f32 * week_height(st, roomy) + FOOT;
-        choices(ui, a.cut_top(height).inset(0.0, 4.0), decade);
+    let first = if full { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
+    let names = a.cut_top(22.0).columns(7, 4.0);
+    for (i, r) in names.into_iter().enumerate() {
+        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
+    }
+    for week in 0..weeks(st, full) {
+        for (i, r) in a.cut_top(40.0).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
+            let d = first.add((week * 7 + i) as i64);
+            let on = d == st.day;
+            let q = r.center(36.0, 36.0);
+            if on {
+                ui.p.fill(q, 12.0, c.accent);
+            } else if d == today {
+                ui.p.stroke(q, 12.0, 1.5, c.accent);
+            }
+            let col = if on {
+                c.on_accent
+            } else if full && d.m != st.day.m {
+                c.faint
+            } else {
+                c.text
+            };
+            ui.center(&d.d.to_string(), rect(q.x, q.y - 1.0, q.w, q.h - 4.0), 13.5, 600, col);
+            for k in 0..st.agenda(d).len().min(3) {
+                let n = st.agenda(d).len().min(3) as f32;
+                ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 6.5, 1.7, if on { c.on_accent } else { c.accent });
+            }
+            ui.spot(q, &long_date(d), 12.0, Act::Day(d)).role = Role::Radio(on);
+        }
     }
     a.cut_top(8.0);
     let list = st.agenda(st.day);

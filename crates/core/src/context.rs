@@ -31,7 +31,6 @@ pub struct Display {
     pub finish: Finish,
 }
 
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Rules {

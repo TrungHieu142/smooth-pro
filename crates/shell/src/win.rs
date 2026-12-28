@@ -275,7 +275,6 @@ unsafe fn ime_event(h: HWND, flags: u32) -> Ev {
     Ev::Ime { composition, result }
 }
 
-
 pub const CLASS: PCWSTR = w!("SmoothShell");
 const HOST: PCWSTR = w!("SmoothShellHost");
 
@@ -318,8 +317,6 @@ pub fn host() -> Result<isize> {
         Ok(id(h))
     }
 }
-
-
 
 /// A pair of windows covering one screen: one that shows things and lets every click through,
 /// and one that is invisible and takes the clicks, but only where something is shown.

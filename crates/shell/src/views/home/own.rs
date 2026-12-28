@@ -1,5 +1,6 @@
 //! What this build adds to `home.rs`, apart from it so that releases can change that file freely.
 use super::*;
+use smooth_core::lunar::{feast, Lunar};
 
 /// The tabs above the list, and the gaps.
 pub(super) const TABS: f32 = 36.0 + 10.0 + 10.0;
@@ -38,7 +39,7 @@ pub(super) fn fixed_height(st: &State) -> f32 {
         y += 52.0 + 10.0;
     }
     if h.calendar {
-        y += 34.0 + 22.0 + weeks(st, st.month) as f32 * week_height(st, false) + FOOT + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+        y += 34.0 + 22.0 + month_rows(st, st.month) as f32 * week_height(st, false) + FOOT + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
     }
     y
 }
@@ -97,7 +98,7 @@ pub(super) fn days(ui: &mut Ui, a: &mut Rect, full: bool, roomy: bool) {
         let d = first.add(i as i64);
         ui.center(weekday_short(d.weekday()).trim_end_matches('.'), r, 11.5, if lunar { 600 } else { 400 }, shade(d, c.faint));
     }
-    for week in 0..weeks(st, full) {
+    for week in 0..month_rows(st, full) {
         for (i, r) in a.cut_top(week_height(st, roomy)).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
             let d = first.add((week * 7 + i) as i64);
             let on = d == st.day;
@@ -167,6 +168,92 @@ pub(super) fn choices(ui: &mut Ui, mut a: Rect, decade: i32) {
             ui.spot(r, &label, 12.0, Act::Dates(to, if months { Dates::Days } else { Dates::Months })).role = Role::Radio(on);
         }
     }
+}
+
+/// Always as many as the longest month needs, so that the panel stays as high as it is.
+pub(in super::super::super) fn month_rows(st: &State, full: bool) -> usize {
+    if full || st.dates != Dates::Days {
+        6
+    } else {
+        1
+    }
+}
+
+/// How high all of it is. Our own days and a list that gives way take the place of what was added up before.
+pub(super) fn height(st: &State, ctx: Ctx, _original: f32) -> f32 {
+    fixed_height(st) + list_height(st, ctx).map_or(0.0, |h| h + TABS)
+}
+
+/// The calendar, with a choice of months and years. Its button for the whole month is below the days.
+pub(in super::super::super) fn days_and_months(ui: &mut Ui, mut a: Rect, full: bool, roomy: bool) {
+    let (st, c) = (ui.st, ui.c);
+    let today = st.today();
+    let mut head = a.cut_top(34.0);
+    let view = st.dates;
+    let full = full || view != Dates::Days;
+    let decade = st.day.y.div_euclid(10) * 10;
+    let step = |n: i32| {
+        Act::Day(match view {
+            Dates::Days if !full => st.day.add(n as i64 * 7),
+            Dates::Days => st.day.add_months(n),
+            Dates::Months => st.day.add_months(n * 12),
+            Dates::Years => st.day.add_months(n * 120),
+        })
+    };
+    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
+    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), step(-1));
+    if st.day != today || view != Dates::Days {
+        let w = (ui.p.measure(tr("Today"), 13.0, 600) + 32.0).max(68.0);
+        ui.button(head.cut_right(w).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Dates(today, Dates::Days));
+    }
+    let (title, further) = match view {
+        Dates::Days => (format!("{} {}", month(st.day.m), st.day.y), Some((tr("Choose a month"), Dates::Months))),
+        Dates::Months => (st.day.y.to_string(), Some((tr("Choose a year"), Dates::Years))),
+        Dates::Years => (format!("{decade} – {}", decade + 9), None),
+    };
+    let t = head.cut_left(ui.p.measure(&title, 14.0, 600) + 14.0);
+    if let Some((label, next)) = further {
+        let s = ui.spot(t.inset(-4.0, 3.0), label, 9.0, Act::Dates(st.day, next));
+        s.detail = title.clone();
+        s.tip = Some(label.into());
+    }
+    ui.text(&title, rect(t.x + 4.0, t.y, t.w, t.h), 14.0, 600, c.text);
+
+    if view == Dates::Days {
+        days(ui, &mut a, full, roomy);
+    } else {
+        let height = 22.0 + month_rows(st, full) as f32 * week_height(st, roomy) + FOOT;
+        choices(ui, a.cut_top(height).inset(0.0, 4.0), decade);
+    }
+    a.cut_top(8.0);
+    let list = st.agenda(st.day);
+    if list.is_empty() {
+        ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
+    }
+    for (i, (start, end, title, place, own)) in list.iter().take(4).enumerate() {
+        let mut r = a.cut_top(40.0).inset(0.0, 2.0);
+        ui.p.fill(r, 11.0, c.card);
+        let all_day = end - start >= 86400 || minutes(*start) == 0 && (own.is_some() || end > start && minutes(*end) == 0);
+        let past = if all_day { st.day < today } else { *end.max(start) < st.now };
+        ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, if past { c.faint } else { c.accent });
+        r.cut_left(18.0);
+        let when = if all_day { tr("All day").to_string() } else { clock(minutes(*start), st.h24()) };
+        ui.text(&when, r.cut_left(62.0), 12.5, 600, c.dim);
+        if let Some(k) = own {
+            ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
+        }
+        if i == 3 && list.len() > 4 {
+            ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
+        }
+        let w = ui.p.measure(title, 13.0, 400).min(r.w);
+        ui.text(title, r, 13.0, 400, if past { c.dim } else { c.text });
+        if !place.is_empty() && r.w - w > 60.0 {
+            ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 18.0, r.h), 12.0, 400, c.faint);
+        }
+    }
+    a.cut_top(8.0);
+    let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
+    ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
 }
 
 #[cfg(test)]

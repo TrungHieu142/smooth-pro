@@ -77,6 +77,11 @@ try {
     Say '4'
     if (-not (Step-Git "worktree add --detach `"$work`" $branch")) { Stop-Update 'merge' }
     if (-not (Run "git -C `"$work`" merge --no-ff --no-edit -m `"Merge Smooth Pro $Version into the personal build`" $release")) {
+        # Changes next to each other are put together; what really clashes is for a human.
+        $joined = (Run "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$root\ghep.ps1`" -Folder `"$work`"") -and (Run "git -C `"$work`" commit --no-edit")
+    }
+    else { $joined = $true }
+    if (-not $joined) {
         $files = @(git -C $work diff --name-only --diff-filter=U | ForEach-Object { Split-Path $_ -Leaf }) -join ', '
         Stop-Update 'merge' $files
     }

@@ -169,6 +169,31 @@ impl Bar {
         self.group(i).is_some_and(|g| g.iter().any(|&o| o != i && self.shows(o) && !self.folded(o)))
     }
     /// The members of a group stand where its first one is.
+    /// `move_to` with groups. A group moves as a whole and nothing ends up inside another one; within a group its tiles
+    /// change places.
+    pub(super) fn move_groups(&mut self, item: Island, target: Island) {
+        self.gather_all();
+        if self.same_group(item, target) {
+            return self.shift(item, target);
+        }
+        let index = |i| self.order.iter().position(|o| *o == i);
+        let (Some(from), Some(to)) = (index(item), index(target)) else { return };
+        let of = |i| self.order.iter().copied().filter(|&o| o == i || self.same_group(i, o)).collect::<Vec<_>>();
+        let (mut moving, there) = (of(item), of(target));
+        let target = if from < to { there[there.len() - 1] } else { there[0] };
+        if from < to {
+            // The last one goes first, so that those behind it stay in order.
+            moving.reverse();
+            for (n, &i) in moving.iter().enumerate() {
+                self.shift(i, if n == 0 { target } else { self.before(moving[n - 1]) });
+            }
+        } else {
+            for (n, &i) in moving.iter().enumerate() {
+                self.shift(i, if n == 0 { target } else { self.after(moving[n - 1]) });
+            }
+        }
+        self.gather_all();
+    }
     pub(super) fn gather(&self, order: &mut Vec<Island>) {
         for g in &self.geometry.groups {
             let members: Vec<_> = order.iter().copied().filter(|i| g.contains(i)).collect();

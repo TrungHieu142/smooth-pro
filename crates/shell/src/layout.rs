@@ -76,7 +76,6 @@ fn position(st: &State, monitor: isize, placed: &mut [Placed<Island>], width: f3
     }
 }
 
-
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
@@ -619,12 +618,6 @@ mod tests {
             let expected = if edge == Edge::Top { side + home / 2.0 } else { ctx.h - side - home / 2.0 };
             assert!((pill.h - height).abs() < 0.01);
             assert!((centre - expected).abs() < 0.01, "{edge:?}: {pill:?} around {expected}");
-            // Where the bar touches the edge of the screen all of it stays on the screen.
-            let mut flush = screen(1920.0, 1080.0).1;
-            (flush.toast, flush.cfg.bar.edge, flush.cfg.bar.geometry.margin) = (st.toast.clone(), edge, 0);
-            flush.cfg.bar.geometry.height = 32;
-            let pill = islands(&flush, &sh, &mut ctx, None).into_iter().find(|(i, _)| *i == Island::Pill).unwrap().1;
-            assert!(pill.y >= 0.0 && pill.bottom() <= ctx.h, "{edge:?}: {pill:?}");
         }
     }
 

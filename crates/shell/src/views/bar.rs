@@ -523,7 +523,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let dense_resources = i == Island::Memory && st.cfg.bar.resource_cluster && st.cfg.bar.compact_widgets;
     f.gap(if dense_resources { 7.0 } else { 10.0 });
     match i {
-        Island::Memory if st.cfg.bar.resource_cluster => resource_cluster(f, st, ctx),
+        Island::Memory if st.cfg.bar.resource_cluster && ctx.tight >= 2 => tight_cluster(f, st, ctx),
+        Island::Memory if st.cfg.bar.resource_cluster => resource_cluster(f, st),
         Island::Memory | Island::Cpu => usage(f, st, ctx, i == Island::Cpu),
         Island::Media => player(f, st, ctx),
         Island::Timer => timer_tile(f, st),
@@ -682,44 +683,38 @@ fn bluetooth(f: &mut Flow, st: &State) {
     }
 }
 
-fn compact_metric(f: &mut Flow, value: Option<&str>, glyph: char, fraction: f32, color: Color, dense: bool) {
+fn compact_metric(f: &mut Flow, value: &str, glyph: char, fraction: f32, color: Color, dense: bool) {
     let c = f.c;
     f.add(if dense { 20.0 } else { 22.0 }, |ui, r| {
         ui.p.ring(r.cx(), r.cy(), 9.5, 2.3, fraction, color, c.track);
         ui.p.icon(glyph, r, 8.0, c.dim);
     });
-    if let Some(value) = value {
-        f.gap(if dense { 2.0 } else { 4.0 });
-        f.sized(value, "88%", 12.5, 600, c.text);
-    }
+    f.gap(if dense { 2.0 } else { 4.0 });
+    f.sized(value, "88%", 12.5, 600, c.text);
 }
 
-fn resource_cluster(f: &mut Flow, st: &State, ctx: Ctx) {
+fn resource_cluster(f: &mut Flow, st: &State) {
     let c = f.c;
-    // To make room for the apps only rings and symbols stay. What they mean is said when pointed at.
-    let words = ctx.tight < TIGHTEST;
     let dense = st.cfg.bar.compact_widgets;
     let metric_gap = if dense { 2.0 } else { 4.0 };
     let ram = st.stats.mem_used as f32 / st.stats.mem_total.max(1) as f32;
     let mut has_previous = false;
     if st.cfg.bar.resource_shows(Island::Cpu) {
-        compact_metric(f, words.then(|| percent(st.stats.cpu)).as_deref(), g::CPU, st.stats.cpu, load_color(&c, st.stats.cpu), dense);
+        compact_metric(f, &percent(st.stats.cpu), g::CPU, st.stats.cpu, load_color(&c, st.stats.cpu), dense);
         has_previous = true;
     }
     if st.cfg.bar.resource_shows(Island::Memory) {
         if has_previous {
             divider(f, dense);
         }
-        compact_metric(f, words.then(|| percent(ram)).as_deref(), g::MEMORY, ram, load_color(&c, ram), dense);
+        compact_metric(f, &percent(ram), g::MEMORY, ram, load_color(&c, ram), dense);
         has_previous = true;
     }
     if st.cfg.bar.resource_shows(Island::Disk) {
         if has_previous {
             divider(f, dense);
         }
-        if !words {
-            f.icon(g::DISK, 15.0, c.dim);
-        } else if let Some(d) = st.disk() {
+        if let Some(d) = st.disk() {
             f.icon(g::DISK, 15.0, c.dim);
             f.gap(metric_gap);
             f.sized(&bytes(d.free), "88.8 GB", 12.5, 600, c.text);
@@ -734,20 +729,14 @@ fn resource_cluster(f: &mut Flow, st: &State, ctx: Ctx) {
         if has_previous {
             divider(f, dense);
         }
-        if words {
-            let (down, up) = st.network_rate();
-            f.text("↓", 12.0, 600, c.accent);
-            f.gap(if dense { 1.0 } else { 2.0 });
-            f.sized(&speed(down), "888 KB/s", 11.5, 400, c.text);
-            if ctx.tight < 2 {
-                f.gap(if dense { 2.0 } else { 4.0 });
-                f.text("↑", 12.0, 600, c.good);
-                f.gap(if dense { 1.0 } else { 2.0 });
-                f.sized(&speed(up), "888 KB/s", 11.5, 400, c.text);
-            }
-        } else {
-            f.icon(g::NETWORK, 15.0, c.dim);
-        }
+        let (down, up) = st.network_rate();
+        f.text("↓", 12.0, 600, c.accent);
+        f.gap(if dense { 1.0 } else { 2.0 });
+        f.sized(&speed(down), "888 KB/s", 11.5, 400, c.text);
+        f.gap(if dense { 2.0 } else { 4.0 });
+        f.text("↑", 12.0, 600, c.good);
+        f.gap(if dense { 1.0 } else { 2.0 });
+        f.sized(&speed(up), "888 KB/s", 11.5, 400, c.text);
         has_previous = true;
     }
     if st.cfg.bar.resource_shows(Island::Ai) {
@@ -756,7 +745,7 @@ fn resource_cluster(f: &mut Flow, st: &State, ctx: Ctx) {
         }
         if let Some((_, w)) = on_bar(st).next() {
             let v = w.used / 100.0;
-            compact_metric(f, words.then(|| percent(st.cfg.ai.shown(v))).as_deref(), g::BOLT, st.cfg.ai.shown(v), load_color(&c, v), dense);
+            compact_metric(f, &percent(st.cfg.ai.shown(v)), g::BOLT, st.cfg.ai.shown(v), load_color(&c, v), dense);
         } else {
             f.icon(g::BOLT, 15.0, c.dim);
             f.gap(metric_gap);
@@ -951,6 +940,7 @@ pub fn greeting(st: &State, show_name: bool) -> String {
         format!("{hello}, {name}")
     }
 }
+/// The colour of the album cover, if that is wanted and there is one.
 pub fn music_color(st: &State) -> Color {
     st.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).unwrap_or(st.pal.accent)
 }
