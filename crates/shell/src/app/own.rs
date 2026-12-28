@@ -1,5 +1,6 @@
 //! What this build adds to `app.rs`, apart from it so that releases can change that file freely.
 use super::*;
+use smooth_core::known::{self, Known};
 
 pub(super) fn explorer_bar() -> isize {
     taskbar::explorer_bars().first().map_or(0, |h| h.0 as isize)
@@ -172,6 +173,26 @@ impl App {
         (!self.run.hands_off).then(|| win::icon(self.host, on))
     }
     /// Smooth itself has a new version. That is only told, once: its changes do not fit in here by themselves.
+    /// Start with the apps and pins of last time, so that the buttons have their places at once.
+    pub(super) fn recall(&mut self) {
+        let known: Known = store::load(&file("known.json"));
+        (self.st.taskbar_pins, self.st.shortcuts) = (known.names(), known.shortcuts());
+        self.st.apps = known.apps.into_iter().map(|a| os::apps::App { id: a.id, name: a.name, target: a.target, place: a.place, ..Default::default() }).collect();
+    }
+    /// Keep them for the next start.
+    pub(super) fn remember(&self) {
+        if self.st.apps.is_empty() {
+            return;
+        }
+        let apps = self.st.apps.iter().map(|a| known::App { id: a.id.clone(), name: a.name.clone(), target: a.target.clone(), place: a.place.clone() }).collect();
+        let known = Known { apps, pins: self.st.shortcuts.iter().map(known::Pin::from).collect() };
+        util::thread("known", move || {
+            let at = file("known.json");
+            if store::load::<Known>(&at) != known {
+                let _ = store::save(&at, &known);
+            }
+        });
+    }
     /// The screen goes on or off, or is locked. Windows may do things to windows then without a word about the screens.
     pub(super) fn lit(&mut self, on: bool) {
         if on && !self.visible {

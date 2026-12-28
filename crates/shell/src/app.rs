@@ -356,6 +356,7 @@ impl App {
         };
         a.tidy();
         a.look();
+        a.recall();
         a.windows();
         a.build()?;
         a.take_over();
@@ -1129,6 +1130,7 @@ impl App {
                 }
                 st.apps = v;
                 self.mend_pins();
+                self.remember();
                 self.windows();
                 self.refresh_search();
                 self.dirty |= topic::APPS | topic::SEARCH;
@@ -1161,6 +1163,7 @@ impl App {
                 st.taskbar_pins = v.iter().map(|p| p.id.clone()).collect();
                 st.shortcuts = v;
                 self.mend_pins();
+                self.remember();
                 self.windows();
             }
             Msg::Name(exe, name) => {
