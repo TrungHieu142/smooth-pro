@@ -727,6 +727,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         can_prev: true,
         can_seek: true,
         sources: 2,
+        modes: os::media::Modes { shuffle: Some(true), repeat: Some(os::media::Repeat::Off) },
     });
     let dev = |id: &str, name: &str, h| os::audio::Device { id: id.into(), name: name.into(), headphones: h };
     let ses = |exe: &str, volume, muted| os::audio::Session { exe: exe.into(), volume, muted, playing: true };

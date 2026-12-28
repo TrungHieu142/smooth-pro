@@ -1,5 +1,6 @@
 //! What is playing, from whichever app plays it.
 mod own;
+pub use own::{Modes, Repeat};
 use crate::image::{self, Pixels};
 use crate::Post;
 use std::sync::mpsc::{channel, Sender};
@@ -29,6 +30,7 @@ pub struct Track {
     pub can_seek: bool,
     /// How many apps offer something to play.
     pub sources: usize,
+    pub modes: Modes,
 }
 impl Track {
     pub fn now(&self) -> f64 {
@@ -49,8 +51,8 @@ impl PartialEq for Track {
             (a, b) => a.is_none() && b.is_none(),
         };
         same_cover
-            && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek, self.sources)
-                == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_next, o.can_prev, o.can_seek, o.sources)
+            && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek, self.sources, self.modes)
+                == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_next, o.can_prev, o.can_seek, o.sources, o.modes)
             && (self.now() - o.now()).abs() < 1.5
     }
 }
@@ -67,6 +69,8 @@ pub enum Cmd {
     Next,
     Prev,
     Seek(f64),
+    Shuffle(bool),
+    Repeat(Repeat),
     /// Follow the next app that has something to play.
     Other,
     /// Follow the Spotify session when it is available.
@@ -230,6 +234,7 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
         can_prev: c.IsPreviousEnabled()?,
         can_seek: c.IsPlaybackPositionEnabled()? && end > 0.0,
         sources,
+        modes: own::modes(&i, &c),
     })
 }
 
@@ -304,7 +309,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     Cmd::Next => s.TrySkipNextAsync().map(|_| ()),
                     Cmd::Prev => s.TrySkipPreviousAsync().map(|_| ()),
                     Cmd::Seek(t) => s.TryChangePlaybackPositionAsync((t * TICKS) as i64).map(|_| ()),
-                    _ => Ok(()),
+                    _ => own::change(s, cmd),
                 };
                 if cmd == Cmd::Song {
                     if let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()) {

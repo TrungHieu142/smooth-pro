@@ -184,6 +184,7 @@ pub(super) fn media(ui: &mut Ui, r: Rect) {
     }
     use smooth_platform::media::Cmd;
     transport_keys(ui, keys, t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
+    mode_keys(ui, keys, t.modes);
 }
 
 pub(super) fn transport_keys(

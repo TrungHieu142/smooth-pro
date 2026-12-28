@@ -2,6 +2,35 @@
 use super::*;
 use smooth_core::lunar::{feast, Lunar};
 
+/// Shuffle and repeat, on both sides of the other keys. In colour and with a dot below while they are on.
+pub(super) fn mode_keys(ui: &mut Ui, keys: Rect, modes: smooth_platform::media::Modes) {
+    use smooth_platform::media::{Cmd, Repeat};
+    const SHUFFLE: char = '\u{E8B1}';
+    const REPEAT: char = '\u{E8EE}';
+    const REPEAT_ONE: char = '\u{E8ED}';
+    // Closer to the others where the times on both sides leave little room.
+    let far = (keys.w / 2.0 + 12.0).clamp(80.0, 96.0);
+    let m = keys.center(2.0 * far + 32.0, 32.0);
+    let mut key = |x: f32, glyph: char, label: &str, on: bool, cmd: Cmd| {
+        let r = rect(m.x + x, m.y, 32.0, 32.0);
+        let c = ui.c;
+        ui.p.icon(glyph, r, 15.0, if on { c.accent } else { c.dim });
+        if on {
+            ui.p.circle(r.cx(), r.bottom() - 3.0, 1.6, c.accent);
+        }
+        let s = ui.spot(r, label, 16.0, Act::Media(cmd));
+        s.role = Role::Toggle(on);
+        s.tip = Some(label.into());
+    };
+    if let Some(on) = modes.shuffle {
+        key(0.0, SHUFFLE, tr("Shuffle"), on, Cmd::Shuffle(!on));
+    }
+    if let Some(r) = modes.repeat {
+        let one = r == Repeat::One;
+        key(2.0 * far, if one { REPEAT_ONE } else { REPEAT }, if one { tr("Repeat this song") } else { tr("Repeat") }, r != Repeat::Off, Cmd::Repeat(r.next()));
+    }
+}
+
 /// The tabs above the list, and the gaps.
 pub(super) const TABS: f32 = 36.0 + 10.0 + 10.0;
 

@@ -18,6 +18,7 @@ fn the_keys_belong_to_the_music_only_where_the_player_is() {
         can_prev: false,
         can_seek: true,
         sources: 1,
+        modes: Default::default(),
     });
     assert!(st.plays(&What::Home) && st.plays(&What::Widget(Island::Media)));
     assert!(!st.plays(&What::Start) && !st.plays(&What::Calendar));

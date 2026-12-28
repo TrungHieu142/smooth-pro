@@ -82,3 +82,6 @@ What stays yours in this version = Chỗ giữ theo bản của bạn
 See the list = Xem danh sách
 Restart Smooth Pro = Khởi động lại Smooth Pro
 When the bar or its panels are slow or stuck. Your settings stay = Dùng khi thanh hoặc các bảng bị lag, treo. Cài đặt vẫn giữ nguyên
+Shuffle = Trộn bài
+Repeat = Lặp lại
+Repeat this song = Lặp lại bài này

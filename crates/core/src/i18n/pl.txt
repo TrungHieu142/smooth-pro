@@ -80,3 +80,6 @@ What stays yours in this version = Co zostaje twoje w tej wersji
 See the list = Zobacz listę
 Restart Smooth Pro = Uruchom ponownie Smooth Pro
 When the bar or its panels are slow or stuck. Your settings stay = Gdy pasek lub panele działają wolno albo się zawieszą. Ustawienia zostają
+Shuffle = Losowo
+Repeat = Powtarzaj
+Repeat this song = Powtarzaj ten utwór

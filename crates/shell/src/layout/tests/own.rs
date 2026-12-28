@@ -284,7 +284,7 @@ fn music_takes_the_place_of_the_home_icon() {
     assert_eq!(width(&st), icon);
     let song = |playing| {
         let (app, title, artist) = ("Player".into(), "A song".into(), "Somebody".into());
-        smooth_platform::media::Track { app, title, artist, cover: None, playing, position: 0.0, duration: 60.0, at: std::time::Instant::now(), can_next: true, can_prev: true, can_seek: true, sources: 1 }
+        smooth_platform::media::Track { app, title, artist, cover: None, playing, position: 0.0, duration: 60.0, at: std::time::Instant::now(), can_next: true, can_prev: true, can_seek: true, sources: 1, modes: Default::default() }
     };
     st.track = Some(song(true));
     assert!(width(&st) > icon * 2.0);
