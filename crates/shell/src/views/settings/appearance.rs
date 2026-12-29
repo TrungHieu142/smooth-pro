@@ -122,7 +122,7 @@ fn glass(l: &mut List) {
     }
     let gloss = f.gloss == Some(true);
     l.switch(tr("Glossy edges"), tr("Light along the rim, as on iOS glass"), gloss, Act::Set(Rc::new(move |c| c.look.surfaces.edit(scope).gloss = Some(!gloss))));
-    l.button(tr("iOS glass"), tr("Clear, with bright edges, for this section"), tr("Use"), Act::Set(Rc::new(move |c| *c.look.surfaces.edit(scope) = Finish::liquid())));
+    l.switch(tr("iOS glass"), tr("Clear, with bright edges, for this section"), layer.is_liquid(), Act::Set(Rc::new(move |c| c.look.surfaces.edit(scope).switch_liquid())));
     if actual == Glass::Wallpaper {
         l.adjust(tr("Wallpaper blur"), "", f.blur.unwrap_or(9).into(), Control::Blur, "");
     }

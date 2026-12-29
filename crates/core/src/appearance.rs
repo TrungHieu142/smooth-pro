@@ -64,6 +64,9 @@ pub struct Finish {
     pub legible: Option<bool>,
     /// Light caught by the upper and the lower edge, as on a thick piece of glass.
     pub gloss: Option<bool>,
+    /// iOS glass is switched on here, and what the switch brings back.
+    pub ios: Option<bool>,
+    pub aside: Option<Box<Finish>>,
 }
 
 impl Finish {
@@ -99,6 +102,7 @@ impl Finish {
     }
 
     pub fn repair(&mut self) {
+        self.aside.iter_mut().for_each(|f| f.repair());
         for hex in [&mut self.color, &mut self.end, &mut self.secondary, &mut self.border_color] {
             if hex.as_deref().is_some_and(|s| Color::parse(s).is_none()) {
                 *hex = None;
