@@ -1,7 +1,9 @@
+mod own;
+pub(super) use own::*;
 use super::*;
 use crate::editor::Tab;
-use smooth_core::appearance::{Finish, Ink, Paint, Scope};
-use smooth_core::color::{rgb, Color};
+use smooth_core::appearance::Scope;
+use smooth_core::color::Color;
 use smooth_core::preset::{BuiltIn, Preset};
 
 pub(super) fn choices(l: &mut List, actions: Vec<(&str, bool, Command)>) {
@@ -15,14 +17,7 @@ pub(super) fn choices(l: &mut List, actions: Vec<(&str, bool, Command)>) {
 pub(super) fn rows(l: &mut List) -> bool {
     let st = l.ui.st;
     let e = &st.editor;
-    choices(
-        l,
-        vec![
-            (tr("Glass and colour"), e.tab == Tab::Glass, Command::Tab(Tab::Glass)),
-            (tr("Presets"), e.tab == Tab::Presets, Command::Tab(Tab::Presets)),
-            (tr("Theme and motion"), e.tab == Tab::Motion, Command::Tab(Tab::Motion)),
-        ],
-    );
+    tabs(l);
     if let Some(night) = st.scheduled {
         let rules = &st.cfg.context;
         let active = if night { &rules.dark } else { &rules.light };
@@ -34,207 +29,14 @@ pub(super) fn rows(l: &mut List) -> bool {
         l.note(&e.message);
     }
     match e.tab {
-        Tab::Glass => glass(l),
         Tab::Presets => presets(l),
-        Tab::Motion => return false,
+        Tab::Motion => {
+            general(l);
+            return false;
+        }
+        tab => part(l, tab),
     }
     true
-}
-
-fn glass(l: &mut List) {
-    let st = l.ui.st;
-    let scope = st.editor.scope;
-    let tile = matches!(scope, Scope::Tile(_));
-    let panels = matches!(scope, Scope::Panels | Scope::Home | Scope::Start | Scope::Settings | Scope::Menu);
-    choices(
-        l,
-        vec![
-            (tr("All"), scope == Scope::All, Command::Scope(Scope::All)),
-            (tr("Taskbar"), scope == Scope::Taskbar, Command::Scope(Scope::Taskbar)),
-            (tr("Panels"), panels, Command::Scope(Scope::Panels)),
-            (tr("One tile"), tile, Command::Scope(Scope::Tile(Island::Apps))),
-        ],
-    );
-    if panels {
-        choices(
-            l,
-            [(tr("All"), Scope::Panels), (tr("Home"), Scope::Home), (tr("Start"), Scope::Start), (tr("Menu"), Scope::Menu), (tr("Settings"), Scope::Settings)]
-                .into_iter()
-                .map(|(s, k)| (s, k == scope, Command::Scope(k)))
-                .collect(),
-        );
-    }
-    if tile {
-        for group in Island::ALL.chunks(4) {
-            choices(l, group.iter().map(|&i| (super::tile(i).1, scope == Scope::Tile(i), Command::Scope(Scope::Tile(i)))).collect());
-        }
-    }
-    let look = &st.cfg.look;
-    let f = st.own_finish(scope, l.ui.ctx.monitor);
-    let layer = look.surfaces.layer(scope);
-    let material = f.material.unwrap_or(look.glass);
-    let actual = st.material(&f);
-    let pal = f.palette(st.pal, st.accent, st.look.accent, actual == Glass::Solid);
-    let opacity = f.opacity.unwrap_or((st.pal.tint.0.a * 100.0).round() as u8);
-    let sample = l.a.cut_top(78.0).inset(0.0, 6.0);
-    if !l.dry {
-        let p = &mut l.ui.p;
-        p.fill_gradient(sample, 16.0, &[(0.0, rgb(0x122343)), (0.5, rgb(0x617aa5)), (1.0, rgb(0xd9c6b8))], true);
-        let r = sample.inset(16.0, 11.0);
-        let radius = (f.radius.unwrap_or(22) as f32).min(r.h * 0.5);
-        if f.gloss == Some(true) {
-            let stops = smooth_compose::glass::GLOSS.map(|(at, light)| (at, Color::WHITE.alpha(light).over(pal.tint.0.mix(pal.tint.1, at))));
-            p.fill_gradient(r, radius, &stops, false);
-        } else {
-            p.fill_gradient(r, radius, &[(0.0, pal.tint.0), (1.0, pal.tint.1)], false);
-        }
-        if f.border != Some(0) {
-            p.stroke(r, radius, f.border.unwrap_or(1) as f32, pal.rim);
-        }
-        let mut a = r.inset(20.0, 0.0);
-        let app = a.cut_left(24.0);
-        p.icon(g::APPS, app, 18.0, pal.accent);
-        p.fill(rect(app.cx() - 7.0, r.bottom() - 4.0, 14.0, 2.0), 1.0, pal.accent);
-        a.cut_left(12.0);
-        p.icon(g::FOLDER, a.cut_left(24.0), 18.0, rgb(0xf8bf42));
-        a.cut_left(18.0);
-        l.ui.right("18:47", a.cut_right(62.0), 13.0, 600, pal.text);
-        l.ui.right("↓ 124 KB/s    ↑ 36 KB/s", a.cut_right(168.0), 12.0, 500, pal.dim);
-        l.ui.text(&format!("{}   {}%", pal.tint.0.hex().to_uppercase(), (pal.tint.0.a * 100.0).round()), a, 12.5, 600, pal.text);
-    }
-    let m = |v| Rc::new(move |c: &mut Config| c.look.surfaces.edit(scope).material = Some(v)) as Change;
-    l.pick(
-        tr("Material"),
-        "",
-        &[(tr("Live"), material == Glass::Live, m(Glass::Live)), (tr("See-through"), material == Glass::Clear, m(Glass::Clear)), (tr("Wallpaper"), material == Glass::Wallpaper, m(Glass::Wallpaper)), (tr("Solid"), material == Glass::Solid, m(Glass::Solid))],
-    );
-    if !st.look.transparency && material != Glass::Solid {
-        let on = f.wallpaper_fallback == Some(true);
-        let hint = if on { tr("Wallpaper is active. Live resumes with Windows transparency.") } else { tr("Using solid colour. Transparency is off in Windows.") };
-        l.switch(tr("Use wallpaper when transparency is off"), hint, on, Act::Set(Rc::new(move |c| c.look.surfaces.edit(scope).wallpaper_fallback = Some(!on))));
-    } else if actual != material {
-        l.note(tr("Using wallpaper. Live needs Windows 11."));
-    }
-    if actual != Glass::Solid {
-        l.adjust(tr("Background opacity"), tr("Slide left to see more behind the bar"), opacity.into(), Control::Opacity, "%");
-    } else if material == Glass::Solid {
-        l.note(tr("Solid colour uses 100% opacity."));
-    }
-    let gloss = f.gloss == Some(true);
-    l.switch(tr("Glossy edges"), tr("Light along the rim, as on iOS glass"), gloss, Act::Set(Rc::new(move |c| c.look.surfaces.edit(scope).gloss = Some(!gloss))));
-    l.switch(tr("iOS glass"), tr("Clear, with bright edges, for this section"), layer.is_liquid(), Act::Set(Rc::new(move |c| c.look.surfaces.edit(scope).switch_liquid())));
-    if actual == Glass::Wallpaper {
-        l.adjust(tr("Wallpaper blur"), "", f.blur.unwrap_or(9).into(), Control::Blur, "");
-    }
-    let v = f.paint.unwrap_or_default();
-    let select = |p| {
-        Rc::new(move |c: &mut Config| {
-            let layer = c.look.surfaces.edit(scope);
-            layer.paint = Some(p);
-            if p == Paint::Custom && layer.color.is_none() {
-                layer.color = Some("#101C32".into());
-            }
-        }) as Change
-    };
-    l.pick(
-        tr("Background colour"),
-        "",
-        &[
-            (tr("Theme"), v == Paint::Theme, select(Paint::Theme)),
-            ("Windows", v == Paint::Windows, select(Paint::Windows)),
-            (tr("Wallpaper"), v == Paint::Wallpaper, select(Paint::Wallpaper)),
-            ("HEX", v == Paint::Custom, select(Paint::Custom)),
-        ],
-    );
-    l.swatch(tr("Custom colour"), Swatch::Fill, &pal.tint.0.hex().to_uppercase());
-    let colors = ["#101C32", "#112039", "#131820", "#24374E", "#343045", "#143334", "#592438", "#F3F6FC"];
-    if let Some(mut q) = l.row(tr("Colour palette"), "", 316.0) {
-        for hex in colors.into_iter().rev() {
-            let r = q.cut_right(38.0).center(32.0, 32.0);
-            let c = Color::parse(hex).unwrap_or(Color::BLACK);
-            l.ui.p.fill(r, 10.0, c);
-            l.ui.p.stroke(r, 10.0, 1.0, l.ui.c.line);
-            if c.hex() == pal.tint.0.hex() {
-                l.ui.p.icon(g::CHECK, r, 13.0, pal.text);
-            }
-            l.ui.spot(r, hex, 10.0, Command::Color(Swatch::Fill, hex.into()).into()).role = Role::Radio(c.hex() == pal.tint.0.hex());
-        }
-    }
-    if !look.recent.is_empty() {
-        if let Some(mut q) = l.row(tr("Recent colours"), "", 300.0) {
-            for hex in &look.recent {
-                let r = q.cut_right(36.0).center(30.0, 30.0);
-                l.ui.p.fill(r, 9.0, Color::parse(hex).unwrap_or(Color::BLACK));
-                l.ui.spot(r, hex, 9.0, Command::Color(Swatch::Fill, hex.clone()).into());
-            }
-        }
-    }
-    if actual == Glass::Live {
-        l.note(tr("Windows manages Live blur. Choose Wallpaper to adjust blur."));
-    }
-    if f.legible == Some(true) && opacity < 90 && actual != Glass::Solid {
-        l.note(tr("Readability raises opacity to 90%."));
-    }
-    l.adjust(tr("Corner radius"), tr("Limited to half the height"), f.radius.unwrap_or(if panels { 28 } else { 22 }).into(), Control::Radius, " px");
-    l.adjust(tr("Border opacity"), "", f.border_opacity.unwrap_or((pal.rim.a * 100.0).round() as u8).into(), Control::BorderOpacity, "%");
-    l.adjust(tr("Shadow"), "", f.shadow.unwrap_or(if pal.dark { 100 } else { 55 }).into(), Control::Shadow, "%");
-    l.switch(
-        tr("Improve readability"),
-        tr("Strengthen text and its background"),
-        f.legible.unwrap_or(false),
-        Act::Set(Rc::new(move |c| c.look.surfaces.edit(scope).legible = Some(f.legible != Some(true)))),
-    );
-    let inherit = if scope == Scope::All {
-        tr("Theme defaults")
-    } else if tile {
-        tr("Inherit from Taskbar")
-    } else if panels && scope != Scope::Panels {
-        tr("Inherit from panels")
-    } else {
-        tr("Inherit global style")
-    };
-    if *layer == Finish::default() {
-        l.note(inherit);
-    } else {
-        l.button(tr("This section"), inherit, tr("Reset"), Command::Reset(scope).into());
-    }
-    l.switch(tr("Advanced"), tr("Border, gradient, shadow, saturation and text"), st.editor.advanced, Command::Advanced.into());
-    if st.editor.advanced {
-        l.adjust(tr("Border thickness"), "", f.border.unwrap_or(1).into(), Control::Border, " px");
-        l.swatch(tr("Border colour"), Swatch::Border, &pal.rim.hex());
-        l.adjust(tr("Top highlight"), "", f.highlight.unwrap_or(70).into(), Control::Highlight, "%");
-        l.adjust(tr("Shadow spread"), "", f.reach.unwrap_or(34).into(), Control::Reach, " px");
-        l.adjust(tr("Shadow offset"), "", f.offset.unwrap_or(6).into(), Control::Offset, " px");
-        if !matches!(actual, Glass::Solid | Glass::Clear) {
-            l.adjust(
-                tr("Saturation"),
-                "",
-                f.saturation
-                    .unwrap_or(if actual == Glass::Wallpaper {
-                        100
-                    } else if pal.dark {
-                        155
-                    } else {
-                        135
-                    })
-                    .into(),
-                Control::Saturation,
-                "%",
-            );
-        }
-        let gradient = f.gradient.unwrap_or(v == Paint::Theme);
-        l.switch(tr("Two-colour gradient"), "", gradient, Act::Set(Rc::new(move |c| c.look.surfaces.edit(scope).gradient = Some(!gradient))));
-        if gradient {
-            l.swatch(tr("Bottom colour"), Swatch::End, &pal.tint.1.hex());
-        }
-        let ink = f.ink.unwrap_or_default();
-        let set = |v| Rc::new(move |c: &mut Config| c.look.surfaces.edit(scope).ink = Some(v)) as Change;
-        l.pick(tr("Text and icons"), "", &[(tr("Automatic"), ink == Ink::Auto, set(Ink::Auto)), (tr("Light"), ink == Ink::Light, set(Ink::Light)), (tr("Dark"), ink == Ink::Dark, set(Ink::Dark))]);
-        l.swatch(tr("Secondary text"), Swatch::Secondary, &pal.dim.hex());
-    }
-    l.section(tr("Global accent"));
-    accent(l);
-    l.swatch(tr("Custom accent"), Swatch::Accent, &st.pal.accent.hex());
 }
 
 pub(super) fn name(p: BuiltIn) -> &'static str {

@@ -1,7 +1,7 @@
 //! What this build adds to `widget.rs`, apart from it so that releases can change that file freely.
 use super::*;
 
-pub(super) fn waves(l: &mut List) {
+pub(in super::super) fn waves(l: &mut List) {
     let st = l.ui.st;
     let w = &st.cfg.bar.widgets.waves;
     l.section(tr("Music waves"));

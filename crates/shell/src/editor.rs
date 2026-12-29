@@ -1,4 +1,6 @@
 //! In-memory design changes. Applying is the only path from a preview to config.toml.
+mod own;
+pub use own::Turn;
 use crate::app::{App, Tick};
 use crate::state::{Act, Field, Page, State, What};
 use crate::views::topic;
@@ -13,10 +15,14 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
-    #[default]
     Glass,
     Presets,
     Motion,
+    #[default]
+    Strip,
+    Icons,
+    Extras,
+    Panels,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -292,6 +298,7 @@ pub enum Command {
     Advanced,
     Reset(Scope),
     Color(Swatch, String),
+    Wheel(Field, Turn),
     ResetValue(Control),
     Try(BuiltIn, bool),
     Custom(String),
@@ -346,6 +353,7 @@ pub struct Editor {
     saved_history: VecDeque<Snapshot>,
     replaying: bool,
     pub sliding: bool,
+    pub wheel: smooth_core::wheel::Wheel,
 }
 
 impl Editor {
@@ -466,12 +474,8 @@ impl App {
             Find(page, label, widget) => {
                 self.st.drafts.remove(&Field::FindSetting);
                 if page == Page::Look {
-                    self.st.editor.tab = match label {
-                        "Presets" => crate::editor::Tab::Presets,
-                        "Theme" | "Motion" | "Panel animation" | "Typeface" => crate::editor::Tab::Motion,
-                        _ => crate::editor::Tab::Glass,
-                    };
-                    self.st.editor.scope = smooth_core::appearance::Scope::Taskbar;
+                    self.st.editor.tab = crate::editor::Tab::of(label);
+                    self.st.editor.scope = self.st.editor.tab.scope(smooth_core::appearance::Scope::Taskbar);
                     self.st.editor.advanced = true;
                 }
                 if let Some(i) = widget {
@@ -503,16 +507,18 @@ impl App {
             }
             Tab(tab) => {
                 self.st.editor.tab = tab;
+                self.st.editor.scope = tab.scope(scope);
                 self.open(What::Settings(Page::Look), Some(monitor), None);
             }
             Scope(target) => {
                 self.st.editor.scope = target;
-                self.st.editor.tab = crate::editor::Tab::Glass;
+                self.st.editor.tab = crate::editor::Tab::of_scope(target);
                 self.open(What::Settings(Page::Look), Some(monitor), None);
             }
             Advanced => self.st.editor.advanced ^= true,
             Reset(scope) => self.set(|c| *c.look.surfaces.edit(scope) = Default::default()),
             Color(sw, value) => self.set(|c| sw.set(c, scope, &value)),
+            Wheel(f, t) => self.turn(f, t),
             ResetValue(k) => self.set(k.assign(&self.st, None)),
             Try(id, full) => {
                 let parts = if full { smooth_core::preset::Parts::ALL } else { self.st.editor.parts };

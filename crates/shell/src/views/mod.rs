@@ -13,6 +13,7 @@ pub mod system_tray;
 pub mod tray;
 pub mod update;
 pub mod welcome;
+pub mod wheel;
 pub mod widgets;
 
 use crate::state::*;
@@ -72,6 +73,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Welcome(_) => smooth_core::APP.into(),
         What::Switcher => tr("Switch windows").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
+        What::Menu(Menu::Color(..)) => tr("Colour").into(),
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
@@ -110,6 +112,7 @@ pub fn topics(w: &What) -> u32 {
         What::Weather => WEATHER,
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
+        What::Menu(Menu::Color(..)) => VIEW | EDIT,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
         What::Settings(Page::Widgets) => VIEW | EDIT | ICONS | STATS | LIMITS,
@@ -192,6 +195,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Quick(q) => quick::size(st, ctx, *q),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
+        What::Menu(Menu::Color(..)) => wheel::size(ctx),
         What::Menu(m) => menu::size(st, sh, ctx, m),
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(420.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
@@ -240,6 +244,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Switcher => switcher::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
+        What::Menu(Menu::Color(f, seen)) => wheel::draw(ui, *f, *seen),
         What::Menu(m) => menu::draw(ui, m),
         What::Tip(t) => {
             let mut a = ui.p.area();

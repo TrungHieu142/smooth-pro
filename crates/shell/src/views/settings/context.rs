@@ -174,7 +174,7 @@ fn screens(l: &mut List) {
     l.adjust(tr("Space between tiles"), "", st.gap(id) as i32, Control::ScreenGap(id), " px");
     let f = st.own_finish(smooth_core::appearance::Scope::Taskbar, id);
     l.adjust(tr("Background opacity"), "", f.opacity.unwrap_or((st.cfg.look.tint * 100.0) as u8).into(), Control::ScreenOpacity(id), "%");
-    l.field(tr("Background colour"), tr("Clear HEX to inherit the Taskbar colour"), Field::DisplayColor(id), cfg.finish.color.as_deref().unwrap_or_else(|| tr("Auto")));
+    appearance::color(l, tr("Background colour"), tr("Clear HEX to inherit the Taskbar colour"), Field::DisplayColor(id), cfg.finish.color.as_deref().unwrap_or_else(|| tr("Auto")));
     if !st.editor.message.is_empty() {
         l.note(&st.editor.message);
     }

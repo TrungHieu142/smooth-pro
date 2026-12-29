@@ -76,6 +76,8 @@ pub enum Menu {
     Tile(Island),
     /// Of our icon in the notification area.
     Own,
+    /// The colour wheel for this field, and the colour it shows now.
+    Color(Field, u32),
     Network,
     Volume,
     Battery,
@@ -186,6 +188,9 @@ pub enum Slide {
     Thumbnail,
     IconSize,
     Spacing,
+    /// Hue and saturation of a colour, and its brightness.
+    Wheel(Field),
+    Shade(Field),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

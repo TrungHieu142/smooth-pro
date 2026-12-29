@@ -1,6 +1,6 @@
 //! Per-widget data, interaction, placement and appearance.
 mod own;
-use own::*;
+pub(super) use own::*;
 use super::*;
 use smooth_core::appearance::Scope;
 
@@ -26,12 +26,12 @@ pub(super) fn rows(l: &mut List) {
             l.toggle(tr("Play and pause"), "", w.transport, |c| c.bar.widgets.transport ^= true);
             l.toggle(tr("Remaining time"), "", w.remaining, |c| c.bar.widgets.remaining ^= true);
             l.toggle(tr("Keep paused music"), "", w.keep_paused, |c| c.bar.widgets.keep_paused ^= true);
-            waves(l);
+            appearance::link(l, crate::editor::Tab::Extras);
         }
         Island::Timer => l.toggle(tr("Keep timer when idle"), "", w.keep_timer, |c| c.bar.widgets.keep_timer ^= true),
         Island::Bluetooth => {
             l.note(tr("Shows connected mouse and headset battery levels when Windows reports them."));
-            battery::style(l);
+            appearance::link(l, crate::editor::Tab::Extras);
         }
         Island::Ai => {
             l.button(tr("AI limits"), tr("Accounts, numbers and colours"), tr("Configure"), Act::Open(What::Settings(Page::Ai)));
@@ -65,7 +65,7 @@ pub(super) fn rows(l: &mut List) {
     );
     placement(l, i);
     l.section(tr("Tile appearance"));
-    l.button(tile(i).1, "", tr("Glass and colour"), Command::Scope(Scope::Tile(i)).into());
+    l.button(tile(i).1, tr("Colour, edges, height and width"), tr("Open"), Command::Scope(Scope::Tile(i)).into());
     l.button(tr("Use shared style"), "", tr("Reset"), Command::Reset(Scope::Tile(i)).into());
     let layer = st.cfg.look.surfaces.layer(Scope::Tile(i));
     if layer != &Default::default() {
@@ -132,8 +132,6 @@ fn placement(l: &mut List, i: Island) {
             (tr("Menu"), current == Priority::Overflow, priority(Priority::Overflow)),
         ],
     );
-    l.adjust(tr("Minimum width"), tr("0 uses the content width"), g.min_width.get(&i).copied().unwrap_or_default().into(), Control::Minimum(i), " px");
-    l.adjust(tr("Maximum width"), tr("0 uses the content width"), g.max_width.get(&i).copied().unwrap_or_default().into(), Control::Maximum(i), " px");
 }
 
 fn usage(l: &mut List, cpu: bool) {
@@ -207,8 +205,6 @@ fn network(l: &mut List) {
     );
     l.toggle(tr("Two rows"), "", w.stacked, |c| c.bar.widgets.stacked ^= true);
     l.toggle(tr("Fixed width"), "", w.fixed_width, |c| c.bar.widgets.fixed_width ^= true);
-    l.swatch(tr("Download"), Swatch::Download, "#83ABFF");
-    l.swatch(tr("Upload"), Swatch::Upload, "#83ABFF");
     l.adjust(tr("Moving average"), tr("Samples"), w.average.into(), Control::Average, "");
     l.adjust(tr("Hide below"), tr("After 3 samples · 0 keeps it visible"), w.quiet_kb.into(), Control::Quiet, " KB/s");
     l.section(tr("Network adapter"));

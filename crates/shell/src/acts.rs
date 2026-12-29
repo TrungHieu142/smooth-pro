@@ -28,7 +28,7 @@ pub struct At {
 impl App {
     pub fn act(&mut self, a: Act, at: At) {
         // A menu is gone once something was chosen from it.
-        if at.slot == Slot::Menu {
+        if at.slot == Slot::Menu && !matches!(a, Act::Field(_) | Act::Design(crate::editor::Command::Wheel(..))) {
             self.close_menu();
         }
         let selected = self.st.arranging.take();

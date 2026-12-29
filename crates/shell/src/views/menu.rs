@@ -234,7 +234,7 @@ fn items(st: &State, sh: &Shared, mut ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 ));
             }
             v.extend([
-                i(g::BRUSH, tr("Glass and colour"), crate::editor::Command::Scope(smooth_core::appearance::Scope::Taskbar).into()),
+                i(g::BRUSH, tr("Colours and sizes"), crate::editor::Command::Tab(crate::editor::Tab::Strip).into()),
                 i(g::PICTURE, tr("Presets"), crate::editor::Command::Tab(crate::editor::Tab::Presets).into()),
                 i(g::APPS, tr("Taskbar layout"), Act::Open(What::Settings(Page::Bar))),
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
@@ -249,7 +249,7 @@ fn items(st: &State, sh: &Shared, mut ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             ]);
             v
         }
-        Menu::Own => vec![],
+        Menu::Own | Menu::Color(..) => vec![],
         Menu::Volume => vec![
             i(g::SPEAKER, tr("Volume mixer"), Act::Open(What::Quick(Quick::Sound))),
             i(g::MUTE, if st.sound.muted { tr("Unmute") } else { tr("Mute") }, Act::Mute),

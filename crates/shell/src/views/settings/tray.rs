@@ -4,8 +4,8 @@ pub(super) fn icons(l: &mut List) {
     let t = &l.ui.st.cfg.tray;
     let arrow = |v| Rc::new(move |c: &mut Config| c.tray.arrow_last = v) as Change;
     l.pick(tr("Arrow position"), "", &[(tr("Left"), !t.arrow_last, arrow(false)), (tr("Right"), t.arrow_last, arrow(true))]);
-    l.adjust(tr("Tray icon size"), "", t.icon_size.into(), Control::TraySize, " px");
-    l.adjust(tr("Icon spacing"), "", t.icon_gap.into(), Control::TrayGap, " px");
+    appearance::link(l, crate::editor::Tab::Extras);
+    let t = &l.ui.st.cfg.tray;
     l.adjust(tr("Rows in the menu"), "", t.rows.into(), Control::TrayRows, "");
     l.adjust(tr("Alert duration"), tr("Show the icon for tray alerts"), t.attention_seconds.into(), Control::AlertSeconds, " s");
     l.adjust(tr("Visible icon limit"), tr("0 adapts to the screen"), t.max_pins.into(), Control::TrayLimit, "");

@@ -9,7 +9,7 @@ pub(super) fn rows(l: &mut List) {
     if let Some(key) = st.editing_button.clone().filter(|_| !cfg.context.presentation) {
         l.section(&st.app_name(&key));
         l.field(tr("Short name"), "", Field::Alias, tr("Automatic"));
-        l.field(tr("Badge colour"), "", Field::BadgeColor, "#83ABFF");
+        appearance::color(l, tr("Badge colour"), "", Field::BadgeColor, "#83ABFF");
         l.field(tr("Icon folder"), tr("Use the same name to group icons. Clear it to remove."), Field::FolderName, tr("Folder name"));
         if key.starts_with("profile:") {
             l.button(tr("Profile shortcut"), "", tr("Choose"), Act::LinkProfile(key));
@@ -104,31 +104,9 @@ pub(super) fn rows(l: &mut List) {
             ],
         );
     }
-    l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
-    if cfg.bar.magnify {
-        l.adjust(tr("Magnification"), "", b.zoom.into(), Control::Zoom, "%");
-        l.adjust(tr("Magnification radius"), "", b.reach.into(), Control::ReachIcons, " px");
-    }
     l.toggle(tr("Window previews"), "", b.previews, |c| c.bar.buttons.previews ^= true);
     l.range(tr("Hover delay"), b.hover_ms as f32, 80.0, 1500.0, Slide::HoverDelay, "ms");
-    if b.previews {
-        l.pixels(tr("Thumbnail width"), b.thumbnail_size as f32, 144.0, 320.0, Slide::Thumbnail);
-    }
-    l.section(tr("Running apps"));
-    let indicators = [(Indicator::Line, tr("Line")), (Indicator::Dot, tr("Dot")), (Indicator::Highlight, tr("Fill")), (Indicator::Outline, tr("Outline")), (Indicator::Off, tr("Off"))];
-    let options: Vec<Pick> = indicators.iter().map(|&(mode, label)| (label, mode == b.indicator, Rc::new(move |c: &mut Config| c.bar.buttons.indicator = mode) as Change)).collect();
-    l.pick(tr("Active indicator"), "", &options);
-    if b.indicator == Indicator::Line {
-        l.pixels(tr("Line width"), b.indicator_width as f32, 4.0, 28.0, Slide::IndicatorWidth);
-        l.pixels(tr("Line height"), b.indicator_height as f32, 1.0, 6.0, Slide::IndicatorHeight);
-    }
-    if b.indicator != Indicator::Off {
-        l.adjust(tr("Indicator inset"), "", b.indicator_gap.into(), Control::IndicatorGap, " px");
-    }
-    l.swatch(tr("Active app"), Swatch::Active, &st.pal.accent.hex());
-    l.swatch(tr("Running"), Swatch::Open, tr("Automatic"));
-    l.swatch(tr("Minimized"), Swatch::Minimized, tr("Automatic"));
-    l.swatch(tr("Needs attention"), Swatch::Alert, tr("Automatic"));
+    appearance::link(l, crate::editor::Tab::Icons);
     if cfg.context.presentation {
         return;
     }

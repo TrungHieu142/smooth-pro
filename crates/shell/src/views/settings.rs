@@ -232,9 +232,7 @@ impl List<'_, '_, '_> {
             s.detail = title.into();
         }
         let color = Color::parse(cur).or_else(|| Color::parse(hint)).unwrap_or(self.ui.c.accent);
-        let r = q.cut_right(32.0);
-        self.ui.p.circle(r.cx(), r.cy(), 10.0, color);
-        self.ui.p.ring(r.cx(), r.cy(), 10.5, 1.0, 1.0, self.ui.c.dim, self.ui.c.dim);
+        crate::views::wheel::chip(self.ui, q.cut_right(34.0), title, Field::Hex(sw), color);
         let bar = matches!(sw, Swatch::FullBar | Swatch::DeskBar);
         for hex in if bar { ["#F3F6FC", "#24374E", "#202020", "#000000"] } else { ["#83ABFF", "#B78CF3", "#46C9B2", "#FFB55F"] } {
             let r = q.cut_right(26.0).center(24.0, 24.0);
@@ -438,7 +436,7 @@ fn rows(l: &mut List, p: Page) {
             if !cfg.context.presentation {
                 l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             }
-            l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
+            appearance::link(l, crate::editor::Tab::Motion);
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
             l.toggle(tr("Lunar calendar"), tr("Vietnamese lunar dates and holidays in the calendar"), cfg.general.shows_lunar(), |c| c.general.lunar = Some(!c.general.shows_lunar()));
@@ -467,11 +465,12 @@ fn rows(l: &mut List, p: Page) {
             if !st.look.animations {
                 l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
             }
+            appearance::shared(l);
         }
         Page::Bar => {
             geometry::preview(l);
             geometry::layout(l);
-            geometry::background(l);
+            appearance::link(l, crate::editor::Tab::Strip);
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.pick(tr("Taskbar alignment"), "", picks!(cfg.bar.alignment, bar.alignment; tr("Left") => Alignment::Left, tr("Center") => Alignment::Center, tr("Right") => Alignment::Right));
@@ -498,9 +497,6 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Home position"));
             widget::anchor(l, Island::Pill);
             l.pick(tr("System tray"), "", picks!(cfg.tray.align_right, tray.align_right; tr("With taskbar") => false, tr("Right edge") => true));
-            if !cfg.bar.like_windows() {
-                l.adjust(tr("Edge margin"), tr("Distance from the screen edge"), cfg.bar.geometry.margin.into(), Control::Margin, " px");
-            }
             l.adjust(tr("Horizontal offset"), tr("Shift the taskbar left or right"), cfg.bar.geometry.offset.into(), Control::Shift, " px");
             l.button(tr("Group Chrome windows"), tr("One icon per app, profile or window"), tr("Configure"), Act::Open(What::Settings(Page::Apps)));
             let home_tile = &cfg.bar.home_tile;
@@ -553,9 +549,7 @@ fn rows(l: &mut List, p: Page) {
             order_rows(l);
             geometry::rows(l);
             l.section(tr("Spacing and details"));
-            l.pixels(tr("Space between tiles"), cfg.bar.spacing as f32, Bar::SPACING_MIN as f32, Bar::SPACING_MAX as f32, Slide::Spacing);
             l.toggle(tr("Make room for apps"), tr("Other tiles get narrower when many apps are open"), cfg.bar.make_room, |c| c.bar.make_room ^= true);
-            l.toggle(tr("Compact widgets"), tr("Shorter CPU, RAM and disk readings"), cfg.bar.compact_widgets, |c| c.bar.compact_widgets ^= true);
             l.toggle(tr("Resource cluster"), tr("Group CPU, RAM, Disk, Network and AI limits in one tile"), cfg.bar.resource_cluster, |c| c.bar.resource_cluster ^= true);
             if cfg.bar.resource_cluster {
                 l.section(tr("Cluster contents"));
@@ -596,8 +590,6 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Apps"));
             l.button(tr("Apps and profiles"), tr("Chrome, window groups and click actions"), tr("Configure"), Act::Open(What::Settings(Page::Apps)));
-            l.pixels(tr("App icon size"), cfg.bar.icon_size, Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX, Slide::IconSize);
-            l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
             for id in &cfg.bar.hidden_apps {
                 let k = id.clone();
@@ -628,7 +620,6 @@ fn rows(l: &mut List, p: Page) {
                 l.toggle(tr("Battery percentage"), "", t.battery_percent, |c| c.tray.battery_percent ^= true);
             }
             l.toggle(tr("Bluetooth batteries"), tr("Show mouse and headset battery levels"), t.bluetooth, |c| c.tray.bluetooth ^= true);
-            battery::style(l);
             l.section(tr("Bluetooth devices"));
             if st.net.devices.is_empty() {
                 l.note(tr("Pair a Bluetooth device in Windows to customize its icon and display name here."));
@@ -674,9 +665,6 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle(tr("Notification bell"), "Win + N", t.bell, |c| c.tray.bell ^= true);
             l.toggle(tr("Show desktop"), tr("Select the far corner of the bar"), t.show_desktop, |c| c.tray.show_desktop ^= true);
-            if t.show_desktop {
-                l.adjust(tr("Desktop corner width"), "", t.corner.into(), Control::Corner, " px");
-            }
             tray::order(l);
         }
         Page::Home => {

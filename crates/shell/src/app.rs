@@ -1954,6 +1954,9 @@ impl App {
         self.st.drafts.remove(&Field::WifiPassword);
     }
     pub fn close_menu(&mut self) {
+        if self.picking().is_some() {
+            self.set_field(None);
+        }
         if self.shown.menu.take().is_some() {
             self.focus = None;
             self.dirty |= topic::VIEW;
@@ -1964,6 +1967,7 @@ impl App {
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.focus = None;
+        self.start_wheel(&what);
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {
@@ -2319,7 +2323,8 @@ impl App {
             // Each layout has colours of its own.
             self.st.color_fields();
         }
-        let appearance = matches!(self.desk(), Some(What::Settings(Page::Look)));
+        // Saved at once like everything else. Only what a rule hides has to be tried out first.
+        let appearance = matches!(self.desk(), Some(What::Settings(Page::Look))) && self.st.scheduled_preset().is_some();
         let previewing = self.st.editor.previewing();
         self.st.editor.record(&was, &now, appearance);
         if !previewing && self.st.editor.previewing() && self.st.scheduled.is_some() {

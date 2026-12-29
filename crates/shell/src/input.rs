@@ -212,7 +212,9 @@ impl App {
             }
             Grab::Slide(s, r, thick) => {
                 let (s, r, thick) = (s.clone(), *r, *thick);
-                self.slide(&s, r, thick, x);
+                if !self.drag_wheel(&s, r, x, y) {
+                    self.slide(&s, r, thick, x);
+                }
             }
             Grab::Text(f, slot) => {
                 let (f, slot) = (*f, *slot);
@@ -559,7 +561,9 @@ impl App {
             (Act::Slide(s), Button::Left) => {
                 self.set_field(None);
                 let thick = spot.r.h > 26.0;
-                self.slide(s, r, thick, x);
+                if !self.drag_wheel(s, r, x, y) {
+                    self.slide(s, r, thick, x);
+                }
                 self.st.editor.sliding = true;
                 Grab::Slide(s.clone(), r, thick)
             }
@@ -804,11 +808,13 @@ impl App {
                 let value = lo + ((hi - lo) as f32 * v).round() as i32;
                 self.set(k.assign(&self.st, Some(value)));
             }
+            Slide::Wheel(_) | Slide::Shade(_) => self.slide_wheel(s, v),
             Slide::Spacing => self.set(|c| c.bar.spacing = Bar::SPACING_MIN + ((Bar::SPACING_MAX - Bar::SPACING_MIN) as f32 * v).round() as u8),
             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
         }
     }
     fn slide_end(&mut self, s: &Slide) {
+        self.leave_wheel(s);
         self.st.editor.sliding = false;
         // A song is moved once, when the finger lifts.
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
@@ -1074,7 +1080,7 @@ impl App {
         if c.is_control() || win::held(VK_CONTROL) && !win::held(VK_MENU) {
             return;
         }
-        if self.shown.menu.is_some() {
+        if self.shown.menu.is_some() && (self.picking().is_none() || self.st.field.is_none()) {
             return;
         }
         if self.st.field.is_none() {
@@ -1089,7 +1095,7 @@ impl App {
     }
     /// Apply text committed by Windows and keep unfinished IME text visible in the field.
     fn ime(&mut self, composition: String, result: String) {
-        if self.shown.menu.is_some() {
+        if self.shown.menu.is_some() && (self.picking().is_none() || self.st.field.is_none()) {
             return;
         }
         if self.st.field.is_none() {

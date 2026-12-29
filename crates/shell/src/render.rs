@@ -87,6 +87,16 @@ pub fn run(args: &[String]) -> Result<()> {
         if has("presets") {
             st.editor.tab = crate::editor::Tab::Presets;
         }
+        for (word, scope) in [("tiles", smooth_core::appearance::Scope::Taskbar), ("tile", smooth_core::appearance::Scope::Tile(Island::Network)), ("panels", smooth_core::appearance::Scope::Panels), ("shared", smooth_core::appearance::Scope::All)] {
+            if has(word) {
+                (st.editor.scope, st.editor.tab) = (scope, crate::editor::Tab::of_scope(scope));
+            }
+        }
+        for (word, tab) in [("icons", crate::editor::Tab::Icons), ("extras", crate::editor::Tab::Extras)] {
+            if has(word) {
+                st.editor.tab = tab;
+            }
+        }
         if has("months") {
             st.dates = Dates::Months;
         }
@@ -271,6 +281,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
+        "wheel" => {
+            st.cfg.look.recent = ["#24374e", "#2563eb", "#b78cf3", "#000000"].map(String::from).into();
+            st.editor.wheel = smooth_core::wheel::Wheel::of(smooth_core::color::rgb(0x2563eb), Default::default());
+            What::Menu(Menu::Color(Field::Hex(crate::editor::Swatch::Fill), 0x24374e))
+        }
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
