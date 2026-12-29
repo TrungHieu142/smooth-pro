@@ -7,6 +7,12 @@
 Smooth Pro takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
+> **A personal build / Bản tùy biến cá nhân.** Modified in 2026 by TrungHieu142 from
+> [Smooth Pro by 100dayvibecoding](https://github.com/100dayvibecoding/smooth-pro), under the same GPL-3.0 licence.
+> Added here: a Windows 11 layout, a flat bar with its own colour on the desktop and under maximised windows, iOS glass,
+> one Appearance page for all colours, effects and sizes with a colour wheel, music waves, a panel for the batteries of
+> wireless devices, and the Vietnamese lunar calendar.
+
 > **State: 1.0, maintenance release.** Smooth Pro runs beside the normal taskbar with `smooth --try`
 > and includes configurable Game mode, Spotify media controls, Taskbar layout and appearance controls.
 
